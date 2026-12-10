@@ -41,6 +41,10 @@ export type UploadFields = {
   durationSeconds?: number | null;
   /** Recorder diagnostics; null for uploaded files. */
   captureMeta?: CaptureMeta | null;
+  /** The uploader's own Instagram username, when they asked to be a collaborator on the post. */
+  uploaderInstagram?: string | null;
+  /** The release the uploader has agreed to (src/lib/release.ts); the database stamps the time. */
+  releaseVersion?: string | null;
 };
 
 /**
@@ -118,6 +122,8 @@ export async function uploadVideo(
         uploader_name: fields.uploaderName ?? null,
         uploader_note: fields.uploaderNote ?? null,
         capture_meta: fields.captureMeta ?? null,
+        uploader_instagram: fields.uploaderInstagram ?? null,
+        release_version: fields.releaseVersion ?? null,
       })
       .select("id")
       .single();

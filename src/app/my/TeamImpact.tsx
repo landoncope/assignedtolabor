@@ -48,7 +48,11 @@ export default function TeamImpact({ areaId, canEdit, impact }: { areaId: string
               );
             })}
           </dl>
-          <p className="mt-2 text-xs text-muted">As of {formatDate(latest.as_of)}. The people who follow up the channel&rsquo;s form keep these figures; the team&rsquo;s lead enters them here.</p>
+          <p className="mt-2 text-xs text-muted" data-figures-source={latest.source}>
+            As of {formatDate(latest.as_of)}. {latest.source === "sheet"
+              ? "These figures come straight from the sheet kept by the people who follow up the channel\u2019s form; it is read a few times a day."
+              : "The people who follow up the channel\u2019s form keep these figures; the team\u2019s lead enters them here."}
+          </p>
         </>
       ) : (
         <p className="text-sm text-muted">{canEdit ? "No figures yet. Add them below when you have them: how many people asked to meet the missionaries through the channel, and what came of it." : "No figures yet. The team's lead adds them here as they come in."}</p>
@@ -93,7 +97,7 @@ export default function TeamImpact({ areaId, canEdit, impact }: { areaId: string
         <div className="mt-3 border-t border-gold/30 pt-3">
           {open === null && (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setOpen("figures")} className="btn-secondary text-sm">{latest ? "Update the figures" : "Add the figures"}</button>
+              {latest?.source !== "sheet" && <button type="button" onClick={() => setOpen("figures")} className="btn-secondary text-sm">{latest ? "Update the figures" : "Add the figures"}</button>}
               <button type="button" onClick={() => setOpen("story")} className="btn-secondary text-sm">Add a story</button>
             </div>
           )}

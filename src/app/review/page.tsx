@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AiLeadBadge } from "@/components/AiLead";
 import InstagramConnections from "@/components/InstagramConnections";
 import Nav from "@/components/Nav";
 import { requireManager } from "@/lib/auth";
@@ -28,12 +29,15 @@ export default async function ReviewPage({ searchParams }: PageProps<"/review">)
     .eq("status", status)
     .order("created_at", { ascending: status !== "pending" ? false : true })
     .limit(200);
-  const videos = (data ?? []) as VideoWithArea[];
+  const open = (v: VideoWithArea) => (v.status === "posted" && v.removal_requested_at && !v.removed_at ? 0 : 1);
+  const videos = ((data ?? []) as VideoWithArea[]).sort((a, b) => open(a) - open(b));
   // Pending team requests this viewer may decide (RLS scopes them; their own are excluded).
   const { count: teamRequestCount } = await supabase.from("team_applications").select("id", { count: "exact", head: true }).eq("status", "pending").neq("user_id", viewer.userId);
   // Finished team lead applications (answers plus video) wait for an admin.
   const { count: leadCount } = viewer.isAdmin ? await supabase.from("lead_applications").select("id", { count: "exact", head: true }).eq("status", "submitted") : { count: 0 };
   const requestCount = (teamRequestCount ?? 0) + (leadCount ?? 0);
+  // Posted videos whose uploader asked for the post to be taken down (2026-12-09); RLS scopes them to this viewer's teams.
+  const { count: removalCount } = await supabase.from("videos").select("id", { count: "exact", head: true }).eq("status", "posted").not("removal_requested_at", "is", null).is("removed_at", null);
   // The teams this viewer leads (admins: all), with their Instagram connection state.
   const { data: areaRows } = await supabase.from("areas").select("*").eq("is_active", true).order("sort_order").order("name");
   const myAreas = ((areaRows ?? []) as Area[]).filter((a) => viewer.isAdmin || viewer.managedAreaIds.includes(a.id));
@@ -49,6 +53,11 @@ export default async function ReviewPage({ searchParams }: PageProps<"/review">)
         <Link href="/review/requests" className={`mt-3 inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${requestCount ? "border-gold/50 bg-gold/10 font-semibold" : "border-line text-muted hover:text-foreground"}`}>
           {requestCount ? `${requestCount} ${requestCount === 1 ? "person is" : "people are"} waiting to join a team${viewer.isAdmin ? ", start one or lead one" : ""}` : "Team requests"} ›
         </Link>
+        {!!removalCount && (
+          <Link href="/review?status=posted" className="mt-3 flex items-center gap-2 rounded-lg border border-danger/50 bg-danger/10 px-3 py-2 text-sm font-semibold text-danger" data-removal-banner>
+            {removalCount === 1 ? "Someone asked for their posted video to be taken down" : `${removalCount} people asked for their posted videos to be taken down`} ›
+          </Link>
+        )}
         <div className="mt-5 flex gap-1 overflow-x-auto rounded-lg border border-line bg-card p-1">
           {TABS.map((t) => (
             <Link key={t.key} href={`/review?status=${t.key}`} className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium ${status === t.key ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}>{t.label}</Link>
@@ -66,9 +75,13 @@ export default async function ReviewPage({ searchParams }: PageProps<"/review">)
                     ? <img src={v.thumbnail} alt="" className="h-20 w-14 shrink-0 rounded-md object-cover" />
                     : <div className="h-20 w-14 shrink-0 rounded-md bg-line" />}
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 text-sm font-semibold">
+                    <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                       <span>{areaLabel(v.area)}</span>
                       {!v.area && <span className="rounded bg-gold/15 px-1.5 py-0.5 text-xs text-gold">needs a team</span>}
+                      {v.status === "posted" && v.removal_requested_at && !v.removed_at && <span className="rounded bg-danger/10 px-1.5 py-0.5 text-xs text-danger">asked to be taken down</span>}
+                      {v.status === "posted" && v.removed_at && <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-xs">taken down</span>}
+                      {v.status === "rejected" && v.removal_requested_at && <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-xs">withdrawn</span>}
+                      {status === "pending" && v.ai_review_state === "done" && <AiLeadBadge review={v.ai_review} />}
                     </div>
                     <div className="mt-0.5 text-sm text-muted">
                       {v.uploader_name ?? "Anonymous"}{v.language ? ` · speaks ${v.language}` : ""} · {new Date(v.created_at).toLocaleString()}{v.duration_seconds ? ` · ${v.duration_seconds}s` : ""}

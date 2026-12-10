@@ -199,6 +199,75 @@ try {
   const vG = await video(G.id, "caption_state, caption_error, transcript");
   check("silent clip: skipped with the reason, transcript empty", rS.results[0]?.result === "skipped" && vG?.caption_state === "skipped" && /No speech/.test(vG.caption_error ?? "") && vG.transcript === "", vG?.caption_error);
 
+  // ───── The AI lead (2026-12-09): a recommendation per video from the transcript and a frame. It decides nothing. ─────
+  const aiCron = async (ids, q = "") => { const url = `${base}/api/cron/ai-review?${ids ? `only=${ids.join(",")}` : ""}${q}`; const r = await fetch(url, { headers: { authorization: `Bearer ${env.CRON_SECRET}` } }); const j = await r.json(); if (process.env.DEBUG) console.log("ai", url, r.status, JSON.stringify(j).slice(0, 300)); return { status: r.status, ...j }; };
+  const frame = join(tmp, "frame.jpg");
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=navy:s=90x160", "-frames:v", "1", frame]);
+  await db.from("videos").update({ thumbnail: `data:image/jpeg;base64,${readFileSync(frame).toString("base64")}` }).eq("id", A.id);
+  check("the AI lead's cron without the secret is 401", (await fetch(`${base}/api/cron/ai-review`)).status === 401);
+  const aiDry = await aiCron([A.id, C.id, G.id], "&dry=1");
+  check("dry run: A would be reviewed; the purged and the silent one have no speech to read", aiDry.configured === true && aiDry.results.length === 3 && aiDry.results.find((r) => r.id === A.id)?.detail === "review (pending)" && aiDry.results.filter((r) => /no speech/.test(r.detail)).length === 2, JSON.stringify(aiDry.results));
+  const unscoped = await aiCron(null, "dry=1");
+  check("an unscoped run leaves videos uploaded in the last minutes alone", Array.isArray(unscoped.results) && !unscoped.results.some((r) => created.videoIds.includes(r.id)), JSON.stringify(unscoped.results));
+  const reviewsBefore = (await mockState()).reviews.length;
+  const aiRun = await aiCron([A.id, C.id, G.id]);
+  check("sweep: A reviewed, the other two skipped", aiRun.results.find((r) => r.id === A.id)?.result === "done" && aiRun.results.find((r) => r.id === A.id).verdict === "post" && aiRun.results.filter((r) => r.result === "skipped").length === 2, JSON.stringify(aiRun.results));
+  const rA = await video(A.id, "status, publish_state, reviewed_by, ai_review, ai_review_state, ai_reviewed_at, ai_review_error");
+  check("A carries the recommendation: verdict, reason, every check, what it saw", rA?.ai_review_state === "done" && rA.ai_review?.verdict === "post" && /prayer gave her peace/.test(rA.ai_review.reason) && Object.keys(rA.ai_review.checks).length === 9 && Object.values(rA.ai_review.checks).every((c) => c === "ok") && rA.ai_review.saw === 1 && rA.ai_review.model === "claude-opus-5-5" && !!rA.ai_review.criteria && !!rA.ai_reviewed_at, JSON.stringify(rA?.ai_review));
+  check("and is otherwise untouched: still waiting for a person, nothing queued", rA.status === "pending" && rA.publish_state === null && rA.reviewed_by === null);
+  st = await mockState();
+  const asked = st.reviews[reviewsBefore];
+  check("one request for the three videos", st.reviews.length === reviewsBefore + 1);
+  check("Claude got the transcript, the team, the picture check and one frame", asked?.images === 1 && asked.text.includes(TRANSCRIPT_START) && asked.text.includes("Captions Mock Team") && asked.text.includes("Frames of the picture provided: 1") && asked.text.includes("Language detected in the audio: tgl") && asked.text.includes("A short word about faith."), asked?.text.slice(0, 160));
+  check("with the model, the effort, the answer's schema and the refusal fallback", asked.model === "claude-opus-5-5" && asked.effort === "high" && asked.fallbacks === "default" && /server-side-fallback-2026-07-01/.test(asked.beta ?? "") && ["verdict", "reason", "concerns", "checks"].every((k) => asked.schemaKeys.includes(k)) && asked.systemChars > 1500, JSON.stringify({ model: asked.model, beta: asked.beta, fallbacks: asked.fallbacks, keys: asked.schemaKeys }));
+  check("the request does not tell it what a person decided", !/approved|rejected|not selected|posted/i.test(asked.text));
+  const vGr = await video(G.id, "ai_review_state, ai_review_error, ai_review");
+  check("the silent clip is marked as needing a person, with no request made", vGr?.ai_review_state === "skipped" && /no speech to read/.test(vGr.ai_review_error ?? "") && vGr.ai_review === null);
+  check("nothing left to do for them", (await aiCron([A.id, C.id, G.id])).results.length === 0);
+  // The other answers.
+  await cfg("review=person");
+  const rD = await aiCron([D.id]);
+  const vDr = await video(D.id, "ai_review");
+  check("a judgement call: wants a person, with what to look at", rD.results[0]?.verdict === "person" && vDr.ai_review.verdict === "person" && vDr.ai_review.concerns.length === 1 && /neighbour Jun/.test(vDr.ai_review.concerns[0]) && vDr.ai_review.checks.privacy === "concern" && vDr.ai_review.saw === 0, JSON.stringify(vDr.ai_review));
+  await cfg("review=no");
+  await aiCron([D2.id]);
+  check("a clear breach: would not post", (await video(D2.id, "ai_review")).ai_review?.verdict === "no");
+  await cfg("review=garbage");
+  const rBad = await aiCron([R.id]);
+  check("an unusable answer counts an attempt and is tried again", rBad.results[0]?.result === "deferred" && /attempt 1 of 3/.test(rBad.results[0].detail) && (await video(R.id, "ai_review_state")).ai_review_state === null, JSON.stringify(rBad.results));
+  await cfg("review=overloaded");
+  const rOver = await aiCron([R.id]);
+  check("an outage counts nothing and ends the run", rOver.results[0]?.result === "deferred" && /overloaded/i.test(rOver.results[0].detail) && !/attempt/.test(rOver.results[0].detail), JSON.stringify(rOver.results));
+  await cfg("review=refusal");
+  const rRef = await aiCron([R.id]);
+  const vRr = await video(R.id, "status, ai_review, ai_review_state");
+  check("a declined request leaves it to a person", rRef.results[0]?.verdict === "person" && /declined to assess/.test(vRr.ai_review.reason) && vRr.ai_review_state === "done" && vRr.status === "approved", JSON.stringify(vRr.ai_review));
+  // Videos a lead already decided are read too (the comparison on /admin); one its uploader withdrew is not.
+  const X = await addVideo({ script: null, status: "rejected", reviewed_by: created.userId, reviewed_at: new Date().toISOString(), uploader_notified_status: "rejected", caption_state: "done", transcript: TRANSCRIPT, transcript_language: "tgl", ai_caption: "x" });
+  const W = await addVideo({ script: null, status: "rejected", reviewed_at: new Date().toISOString(), uploader_notified_status: "rejected", caption_state: "done", transcript: TRANSCRIPT, removal_requested_at: new Date().toISOString(), removed_at: new Date().toISOString(), rejection_note: "Withdrawn by the uploader." });
+  const rX = await aiCron([X.id, W.id]);
+  check("a video a lead turned down is read; one its uploader withdrew is left out", rX.results.length === 1 && rX.results[0].id === X.id && rX.results[0].result === "done" && (await video(W.id, "ai_review_state")).ai_review_state === null, JSON.stringify(rX.results));
+  // What the lead sees.
+  await page.goto(`${base}/review/${A.id}`);
+  const aiCard = page.locator("[data-ai-lead]");
+  body = await aiCard.textContent();
+  check("the review page shows the recommendation, plainly a recommendation", (await aiCard.getAttribute("data-ai-lead")) === "post" && body.includes("Would post") && body.includes("prayer gave her peace") && body.includes("A recommendation only: you decide.") && body.includes("saw one frame of the picture") && body.includes("it has not watched the video"));
+  await aiCard.getByText("What it checked").click();
+  check("and what it checked, criterion by criterion", (await aiCard.locator("details li").count()) === 9 && (await aiCard.locator("details").textContent()).includes("The speaker.") && (await aiCard.locator("details").textContent()).includes("under 18"));
+  await page.screenshot({ path: join(shots, "review-ai-lead.png"), fullPage: true });
+  await page.goto(`${base}/review/${D.id}`);
+  body = await page.locator("[data-ai-lead]").textContent();
+  check("a hold says what to look at and that it did not see the picture", body.includes("Wants a person to look") && body.includes("neighbour Jun") && body.includes("did not see the picture"));
+  await page.goto(`${base}/review/${G.id}`);
+  check("a video it could not read says why", (await page.locator('[data-ai-lead="none"]').textContent()).includes("no speech to read"));
+  await page.goto(`${base}/review`);
+  check("the list of videos to review carries its answer on each", (await page.locator(`a[href="/review/${A.id}"] [data-ai-badge]`).getAttribute("data-ai-badge")) === "post" && (await page.locator(`a[href="/review/${D.id}"] [data-ai-badge]`).textContent()) === "AI lead: wants a person to look" && (await page.locator(`a[href="/review/${D2.id}"] [data-ai-badge]`).getAttribute("data-ai-badge")) === "no");
+  await page.goto(`${base}/admin`);
+  const summary = page.locator("[data-ai-summary]");
+  body = await summary.textContent();
+  check("admins get the count of how often it agrees with the leads, and the list it checks against", body.includes("The AI lead (trial)") && (await summary.locator('[data-agree="yes"]').count()) === 1 && (await summary.locator('[data-agree="no"]').count()) === 1 && body.includes("it held back too") && body.includes("What it checks each video against"));
+  await summary.screenshot({ path: join(shots, "admin-ai-lead.png") });
+
   await page.close();
 } catch (e) {
   failed++;

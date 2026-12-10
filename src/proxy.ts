@@ -35,7 +35,8 @@ export async function proxy(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   const gated = GATED.some((p) => pathname === p || pathname.startsWith(p + "/"));
   if (pathname.startsWith("/auth/")) return response;
-  if (gated && (!user || (user.is_anonymous && pathname !== "/my"))) {
+  // An anonymous upload session may see its own videos (/my sends it on to /my/videos), nothing else.
+  if (gated && (!user || (user.is_anonymous && pathname !== "/my" && pathname !== "/my/videos"))) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = `?next=${encodeURIComponent(pathname)}`;

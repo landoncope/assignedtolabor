@@ -214,6 +214,15 @@ export function parseCollaborators(raw: string): { usernames: string[] } | { err
   return { usernames };
 }
 
+/**
+ * Who a post starts out inviting (2026-12-09): the uploader's own account when they asked
+ * for it at upload, then the team's usual invitees, up to Instagram's limit.
+ */
+export function suggestedCollaborators(uploader: string | null | undefined, teamUsual: string[] | null | undefined): string[] {
+  const all = [...(uploader ? [uploader.toLowerCase()] : []), ...(teamUsual ?? [])];
+  return all.filter((u, i) => USERNAME.test(u) && all.indexOf(u) === i).slice(0, MAX_COLLABORATORS);
+}
+
 /** Step 1 of a Reel: Instagram fetches the file from `videoUrl` and processes it. */
 export async function createReelContainer(token: string, opts: { videoUrl: string; caption: string; collaborators?: string[] }): Promise<string> {
   const params: Record<string, string> = { media_type: "REELS", video_url: opts.videoUrl, caption: opts.caption, share_to_feed: "true" };

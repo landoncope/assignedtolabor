@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AiLeadCard } from "@/components/AiLead";
 import Nav from "@/components/Nav";
 import VideoPlayer from "@/components/VideoPlayer";
 import { requireManager } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { reviewConfigured } from "@/lib/ai-review";
 import { captionsConfigured } from "@/lib/captions";
 import { isCueList } from "@/lib/caption-cues";
 import { describeCapture, pictureWarning } from "@/lib/capture-meta";
+import { RELEASE_VERSION } from "@/lib/release";
 import { renderCurrent } from "@/lib/render-state";
 import { AREA_SUMMARY_COLS, areaLabel, STATUS_LABEL, type Area, type VideoWithArea } from "@/lib/types";
 import ReviewActions from "./ReviewActions";
@@ -56,6 +59,17 @@ export default async function ReviewVideoPage({ params }: PageProps<"/review/[id
                 From {v.uploader_name ?? "Anonymous"}{v.language ? ` · speaks ${v.language}` : ""} · {new Date(v.created_at).toLocaleString()}
                 {v.duration_seconds ? ` · ${v.duration_seconds}s` : ""}{v.file_size ? ` · ${(v.file_size / 1048576).toFixed(1)} MB` : ""}
               </p>
+              {/* The release (2026-12-09): what covers this upload. Videos sent before it was asked came in under the two consent screens only. */}
+              <p className="mt-1 text-xs text-muted" data-release>
+                {v.release_version
+                  ? <>Release agreed{v.release_accepted_at ? ` ${new Date(v.release_accepted_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : ""} (permission to use their words, voice, image and likeness).</>
+                  : v.created_at.slice(0, 10) < RELEASE_VERSION
+                    ? <>Sent before the release was asked ({RELEASE_VERSION}); it came in under the earlier consent screens.</>
+                    : <span className="font-semibold text-gold">No release on file for this upload.</span>}
+              </p>
+              {v.uploader_instagram && (
+                <p className="mt-1 text-xs text-muted" data-uploader-instagram>Asked to be a collaborator on the post as <a href={`https://www.instagram.com/${v.uploader_instagram}/`} target="_blank" rel="noreferrer" className="text-accent underline">@{v.uploader_instagram}</a>.</p>
+              )}
               {v.capture_meta && (
                 <div className="mt-2 text-xs text-muted">
                   {pictureWarning(v.capture_meta) && <p className="mb-1 font-semibold text-red-600">{pictureWarning(v.capture_meta)}</p>}
@@ -95,8 +109,13 @@ export default async function ReviewVideoPage({ params }: PageProps<"/review/[id
             {(v.caption_state === "failed" || v.caption_state === "skipped") && v.caption_error && (
               <p className="text-xs text-muted">No suggested caption: {v.caption_error}</p>
             )}
+            <AiLeadCard
+              review={v.ai_review_state === "done" ? v.ai_review : null}
+              waiting={reviewConfigured() && v.ai_review_state === null && (v.status === "pending" || v.status === "approved")}
+              error={v.ai_review_state === "failed" || v.ai_review_state === "skipped" ? v.ai_review_error : null}
+            />
             {v.uploader_note && <div className="card"><div className="label">Note from uploader</div><p className="text-sm">{v.uploader_note}</p></div>}
-            {v.rejection_note && <div className="card"><div className="label">Reason not selected</div><p className="text-sm">{v.rejection_note}</p></div>}
+            {v.rejection_note && <div className="card"><div className="label">{v.removal_requested_at && v.status === "rejected" ? "Withdrawn" : "Reason not selected"}</div><p className="text-sm">{v.rejection_note}{v.removal_reason && v.status === "rejected" ? ` Their words: “${v.removal_reason}”` : ""}</p></div>}
             <ReviewActions video={v} areas={(areas ?? []) as Area[]} caption={caption} isAdmin={viewer.isAdmin} canConnect={viewer.isAdmin || (!!v.area_id && viewer.managedAreaIds.includes(v.area_id))} canPrepare={captionsConfigured() && !!v.storage_path && !v.file_purged_at} renderCurrent={renderCurrent(v)} />
           </div>
         </div>

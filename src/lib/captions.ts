@@ -1,4 +1,6 @@
+import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { answerText, claude, claudeFailure } from "./claude";
 import { cuesFromWords, isWordList, MAX_HEADLINE, wordsFromScribe, type Cue, type Word } from "./caption-cues";
 import type { Script } from "./types";
 
@@ -11,7 +13,6 @@ import type { Script } from "./types";
  * without their tap. Both base URLs can be pointed at a mock (scripts/dev/captions-mock.mjs).
  */
 export const STT_BASE = (process.env.ELEVENLABS_BASE ?? "https://api.elevenlabs.io").replace(/\/$/, "");
-export const CLAUDE_BASE = (process.env.ANTHROPIC_BASE ?? "https://api.anthropic.com").replace(/\/$/, "");
 export const CAPTION_MODEL = process.env.CAPTION_MODEL ?? "claude-sonnet-5-5";
 export const STT_MODEL = "scribe_v2";
 /** Attempts that count (a bad file, an unusable answer) before the video is left alone. */
@@ -133,36 +134,18 @@ function userMessage(i: DraftInput): string {
 
 /** One Claude call; the answer must be the JSON object described in the system prompt. */
 export async function draftCaption(input: DraftInput): Promise<Draft> {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) throw new CaptionError("ANTHROPIC_API_KEY is not set", "stop");
-  let res: Response;
+  const client = claude();
+  if (!client) throw new CaptionError("ANTHROPIC_API_KEY is not set", "stop");
+  let res: Anthropic.Message;
   try {
-    res = await fetch(`${CLAUDE_BASE}/v1/messages`, {
-      method: "POST",
-      headers: {
-        "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json",
-        // An organization-level key must name the workspace to bill; a workspace-scoped key needs nothing.
-        ...(process.env.ANTHROPIC_WORKSPACE_ID ? { "anthropic-workspace-id": process.env.ANTHROPIC_WORKSPACE_ID } : {}),
-      },
-      body: JSON.stringify({ model: CAPTION_MODEL, max_tokens: 1500, system: SYSTEM, messages: [{ role: "user", content: userMessage(input) }] }),
-      signal: AbortSignal.timeout(90_000),
-    });
+    res = await client.messages.create({ model: CAPTION_MODEL, max_tokens: 1500, system: SYSTEM, messages: [{ role: "user", content: userMessage(input) }] });
   } catch (e) {
-    throw new CaptionError(`Claude did not answer: ${msg(e)}`, "stop");
+    // Account and service problems never count against the video; a refused request does.
+    const f = claudeFailure(e);
+    throw new CaptionError(f.message, f.kind, f.status);
   }
-  const body: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    const err = (body as { error?: { type?: string; message?: string } } | null)?.error;
-    const detail = `Claude: ${err?.type ? `${err.type}: ` : ""}${err?.message ?? `HTTP ${res.status}`}`;
-    // 400 means our request (most likely the transcript) is the problem, unless it is about the key or the
-    // workspace (seen live 2026-10-15: an organization-level key without anthropic-workspace-id); everything
-    // else is the account or the service. Account and service problems never count against the video.
-    const ours = res.status === 400 && !/api key|workspace|authentication|credit|billing/i.test(err?.message ?? "");
-    throw new CaptionError(detail, ours ? "retry" : "stop", res.status);
-  }
-  const content = ((body as { content?: unknown })?.content ?? []) as { type?: string; text?: string }[];
-  const text = content.filter((c) => c.type === "text" && typeof c.text === "string").map((c) => c.text).join("\n");
-  return parseDraft(text);
+  if (res.stop_reason === "refusal") throw new CaptionError("Claude declined to draft a caption for this transcript", "retry");
+  return parseDraft(answerText(res.content));
 }
 
 /** The model is asked for JSON only; tolerate text around it, refuse anything else. */

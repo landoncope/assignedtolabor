@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
+import { csvAddress, KEY as IMPACT_SHEET_KEY, syncImpactSheet } from "@/lib/impact-sheet";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { cleanSlug, resolveFormUrl, slugProblem } from "@/lib/team-page";
 
@@ -89,5 +91,38 @@ export async function setRole(userId: string, role: "member" | "admin"): Promise
   if (userId === admin.userId && role !== "admin") return { error: "You can't remove your own admin role." };
   const supabase = await createClient();
   const { error } = await supabase.from("profiles").update({ role }).eq("id", userId);
+  return error ? { error: error.message } : done();
+}
+
+/* ───────────── channel results from a shared sheet (2026-12-09; src/lib/impact-sheet.ts) ───────────── */
+
+/** Connect (or change) the sheet of totals per channel and read it at once. A link that cannot be read is not kept. */
+export async function saveImpactSheet(form: FormData): Promise<Result> {
+  const v = await requireAdmin("/admin");
+  const url = String(form.get("url") ?? "").trim();
+  const address = csvAddress(url);
+  if ("error" in address) return { error: address.error };
+  const db = createAdminClient();
+  const dry = await syncImpactSheet(db, { url, dry: true });
+  if (!dry?.ok) return { error: dry?.message ?? "Could not read that sheet." };
+  await syncImpactSheet(db, { url, by: v.userId });
+  revalidatePath("/my");
+  return done();
+}
+
+export async function checkImpactSheet(): Promise<Result> {
+  const v = await requireAdmin("/admin");
+  const r = await syncImpactSheet(createAdminClient(), { by: v.userId });
+  if (!r) return { error: "No sheet is connected." };
+  revalidatePath("/my");
+  revalidatePath("/admin");
+  return r.ok ? { ok: true } : { error: r.message };
+}
+
+/** Stop reading the sheet. The reports already written stay as the teams' figures. */
+export async function removeImpactSheet(): Promise<Result> {
+  await requireAdmin("/admin");
+  const supabase = await createClient();
+  const { error } = await supabase.from("site_settings").delete().eq("key", IMPACT_SHEET_KEY);
   return error ? { error: error.message } : done();
 }

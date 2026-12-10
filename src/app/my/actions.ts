@@ -1,10 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireUser } from "@/lib/auth";
+import { getViewer, requireUser } from "@/lib/auth";
 import { escapeHtml as esc, sendEmail, siteUrl } from "@/lib/email";
 import { daysAgo, formatDay, goalDef, isUploadGoal, type UploadGoal } from "@/lib/goals";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { cleanInstagramHandle } from "@/lib/release";
 import { createClient } from "@/lib/supabase/server";
 import { areaLabel } from "@/lib/types";
 
@@ -51,8 +52,13 @@ export async function saveProfile(form: FormData): Promise<Done> {
   const display_name = String(form.get("display_name") ?? "").trim().slice(0, 80) || null;
   const phone = String(form.get("phone") ?? "").trim().slice(0, 24) || null;
   if (phone && !/^\+?[\d\s().-]{6,24}$/.test(phone)) return { error: "That doesn't look like a phone number. Digits, spaces and a leading + are fine." };
+  // Their own Instagram account (offered as a collaborator on their next upload) and whether a mention on the team board emails them.
+  const igRaw = String(form.get("instagram_handle") ?? "").trim();
+  const instagram_handle = igRaw ? cleanInstagramHandle(igRaw) : null;
+  if (igRaw && !instagram_handle) return { error: "That doesn't look like an Instagram username: letters, numbers, periods and underscores." };
+  const mention_emails = form.get("mention_emails") === "on";
   const supabase = await createClient();
-  const { error } = await supabase.from("profiles").update({ display_name, phone }).eq("id", v.userId);
+  const { error } = await supabase.from("profiles").update({ display_name, phone, instagram_handle, mention_emails }).eq("id", v.userId);
   if (error) return { error: error.message };
   revalidatePath("/my");
   return { ok: true };
@@ -166,5 +172,118 @@ export async function deleteStory(areaId: string, storyId: string): Promise<Done
   if (error) return { error: error.message };
   revalidatePath("/my");
   revalidatePath("/admin");
+  return { ok: true };
+}
+
+/**
+ * "Remove my video" (2026-12-09, Travis). The database function decides (it must be the
+ * caller's own video): one not yet posted is withdrawn at once, and its files are deleted
+ * here; a posted one becomes a request the team's leads are emailed about, since only the
+ * Instagram app can delete a Reel. An anonymous upload session may take back its own.
+ */
+export async function requestRemoval(videoId: string, reasonRaw: string): Promise<{ ok: true; outcome: "withdrawn" | "requested" | "nothing" } | { error: string }> {
+  const v = await getViewer();
+  if (!v) return { error: "Sign in again to do this." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("request_video_removal", { vid: videoId, reason: (reasonRaw ?? "").trim().slice(0, 500) || null });
+  if (error) return { error: error.message };
+  const outcome = data as "withdrawn" | "requested" | "nothing";
+  if (outcome === "withdrawn") {
+    // The files go now, not at the weekly purge: the person took their video back.
+    const db = createAdminClient();
+    const { data: row } = await db.from("videos").select("user_id, storage_path, render_path").eq("id", videoId).maybeSingle();
+    const r = row as { user_id: string; storage_path: string | null; render_path: string | null } | null;
+    const paths = r && r.user_id === v.userId ? [r.storage_path, r.render_path].filter((p): p is string => !!p) : [];
+    if (paths.length) {
+      const { error: rmErr } = await db.storage.from("videos").remove(paths);
+      if (rmErr) console.error(`[my] withdrew video ${videoId} but its files remain (the purge will take them): ${rmErr.message}`);
+      else await db.from("videos").update({ file_purged_at: new Date().toISOString(), storage_path: null, render_path: null }).eq("id", videoId);
+    }
+  }
+  for (const p of ["/my/videos", "/my", "/review"]) revalidatePath(p);
+  return { ok: true, outcome };
+}
+
+/* ───────────── the team board (2026-12-09) ───────────── */
+
+const BOARD_MAX = 1500;
+const BOARD_POSTS_PER_HOUR = 12;
+const MENTION_EMAIL_GAP_MINUTES = 60;
+
+/**
+ * Write on a team's board. The row goes in through the caller's session, so the
+ * database decides who may and stamps the author and the mentions (only a lead's post
+ * mentions anyone, and only people on the team). Each person mentioned then gets one
+ * email, unless they switched those off or had one from this team in the last hour.
+ */
+export async function postToBoard(areaId: string, bodyRaw: string, mentionIds: string[]): Promise<{ ok: true; note: string | null } | { error: string }> {
+  const v = await requireUser("/my");
+  const body = (bodyRaw ?? "").trim();
+  if (!body) return { error: "Write something first." };
+  if (body.length > BOARD_MAX) return { error: `That is ${body.length} characters; the board takes ${BOARD_MAX}.` };
+  const ids = [...new Set((mentionIds ?? []).filter((x) => /^[0-9a-f-]{36}$/.test(x)))].slice(0, 20);
+  const supabase = await createClient();
+  const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+  const { count } = await supabase.from("team_posts").select("id", { count: "exact", head: true }).eq("area_id", areaId).eq("author_id", v.userId).gte("created_at", hourAgo);
+  if ((count ?? 0) >= BOARD_POSTS_PER_HOUR) return { error: "That is a lot of messages in an hour. Try again a little later." };
+  const { data: row, error } = await supabase.from("team_posts").insert({ area_id: areaId, author_id: v.userId, body, mentions: ids }).select("id, author_name, mentions").single();
+  if (error) return { error: /row-level security/i.test(error.message) ? "Only people on this team can write on its board." : error.message };
+  revalidatePath("/my");
+  const post = row as { id: string; author_name: string; mentions: string[] };
+  if (!post.mentions.length) return { ok: true, note: null };
+
+  // The emails. The service role reads the addresses; a lead already sees them in the lead's view.
+  const db = createAdminClient();
+  const [{ data: area }, { data: people }] = await Promise.all([
+    db.from("areas").select("name, language").eq("id", areaId).maybeSingle(),
+    db.from("profiles").select("id, email, display_name, mention_emails").in("id", post.mentions),
+  ]);
+  const team = area ? areaLabel(area as { name: string; language: string }) : "your";
+  const site = `<a href="${siteUrl}" style="color:#6b6b70">${siteUrl.replace(/^https?:\/\//, "")}</a>`;
+  const since = new Date(Date.now() - MENTION_EMAIL_GAP_MINUTES * 60_000).toISOString();
+  const quoted = esc(body.length > 600 ? `${body.slice(0, 600)}…` : body).replace(/\n/g, "<br>");
+  const sent: string[] = [], quiet: string[] = [];
+  for (const p of (people ?? []) as { id: string; email: string | null; display_name: string | null; mention_emails: boolean }[]) {
+    const who = p.display_name ?? "They";
+    if (!p.email || !p.mention_emails) { quiet.push(who); continue; }
+    const { count: recent } = await db.from("notifications").select("id", { count: "exact", head: true }).eq("kind", "board_mention").eq("recipient", p.email).eq("area_id", areaId).gte("sent_at", since);
+    if (recent) { quiet.push(who); continue; }
+    try {
+      const id = await sendEmail({
+        to: p.email, subject: `${post.author_name} mentioned you on the ${team} team board`, heading: `${post.author_name} mentioned you`,
+        paragraphs: [`On the ${esc(team)} team board:`, `&ldquo;${quoted}&rdquo;`],
+        cta: { label: "Open the team board", href: `${siteUrl}/my#board-${areaId}` },
+        footer: `You are receiving this because you are on the ${esc(team)} team at ${site}. To stop emails about mentions, untick the box under About you on <a href="${siteUrl}/my" style="color:#6b6b70">your dashboard</a>.`,
+      });
+      await db.from("notifications").insert({ kind: "board_mention", recipient: p.email, area_id: areaId, provider_id: id });
+      sent.push(who);
+    } catch (e) {
+      console.error(`[board] mention email to ${p.id} failed: ${e instanceof Error ? e.message : String(e)}`);
+      quiet.push(who);
+    }
+  }
+  const note = [sent.length ? `Emailed ${sent.join(", ")}.` : "", quiet.length ? `${quiet.join(", ")} will see it on the board (no email: switched off, or one went out in the last hour).` : ""].filter(Boolean).join(" ");
+  return { ok: true, note: note || null };
+}
+
+/** Remove a message: its author, or a lead of the team (RLS decides). */
+export async function deleteBoardPost(areaId: string, postId: string): Promise<Done> {
+  await requireUser("/my");
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("team_posts").delete().eq("id", postId).eq("area_id", areaId).select("id");
+  if (error) return { error: error.message };
+  if (!data?.length) return { error: "You can't remove that message, or it is already gone." };
+  revalidatePath("/my");
+  return { ok: true };
+}
+
+/** Pin or unpin a message: leads of the team (RLS decides; the words cannot change). */
+export async function pinBoardPost(areaId: string, postId: string, pinned: boolean): Promise<Done> {
+  const v = await requireUser("/my");
+  if (!leads(v, areaId)) return { error: "Only the team's leads can pin a message." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("team_posts").update({ pinned: !!pinned }).eq("id", postId).eq("area_id", areaId);
+  if (error) return { error: error.message };
+  revalidatePath("/my");
   return { ok: true };
 }

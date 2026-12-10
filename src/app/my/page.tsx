@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import Nav from "@/components/Nav";
 import { getViewer } from "@/lib/auth";
 import { siteUrl } from "@/lib/email";
@@ -11,11 +12,12 @@ import { statsForDashboard, type StatsRow } from "@/lib/instagram-stats";
 import { LEAD_STATUS_LABEL, type LeadApplication } from "@/lib/lead";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { AREA_SUMMARY_COLS, areaLabel, STATUS_LABEL, type AreaSummary, type VideoWithArea } from "@/lib/types";
+import { AREA_SUMMARY_COLS, STATUS_LABEL, type AreaSummary, type TeamPost, type VideoStatus } from "@/lib/types";
 import ClaimCard, { type Claimable } from "./ClaimCard";
 import GoalCard, { type GoalView } from "./GoalCard";
 import LeadTeams, { type TeamMemberView, type TeamReport } from "./LeadTeams";
 import ProfileCard from "./ProfileCard";
+import TeamBoard from "./TeamBoard";
 import TeamStats, { type TeamOverview } from "./TeamStats";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -28,8 +30,9 @@ type ReportRow = {
 
 /**
  * The dashboard (2026-10-30, Travis): what people land on after signing in. The team's
- * Instagram numbers, the person's upload goal with its countdown, for leads every
- * member's goal and last upload, then the person's own videos as before.
+ * Instagram numbers and its board, the person's upload goal with its countdown, and for
+ * leads every member's goal and last upload. The person's own videos have their own tab
+ * since 2026-12-09 (/my/videos), which is also where an anonymous upload session lands.
  */
 export default async function MyPage({ searchParams }: PageProps<"/my">) {
   const sp = await searchParams;
@@ -37,12 +40,13 @@ export default async function MyPage({ searchParams }: PageProps<"/my">) {
   const viewer = await getViewer();
   const supabase = await createClient();
   const signedIn = !!viewer && !viewer.isAnonymous;
+  if (viewer?.isAnonymous) redirect("/my/videos");
   const { data } = await supabase
     .from("videos")
-    .select(`*, area:areas(${AREA_SUMMARY_COLS})`)
+    .select("id, status, created_at")
     .eq("user_id", viewer?.userId ?? "")
     .order("created_at", { ascending: false });
-  const videos = (data ?? []) as VideoWithArea[];
+  const videos = (data ?? []) as { id: string; status: VideoStatus; created_at: string }[];
   // Uploads an anonymous session made with this account's email, before the person signed in.
   const { data: claimable } = signedIn ? await supabase.rpc("claimable_uploads") : { data: null };
   const toClaim = (claimable ?? []) as Claimable[];
@@ -58,6 +62,7 @@ export default async function MyPage({ searchParams }: PageProps<"/my">) {
   let channels: ChannelRow[] = [];
   const teamData = new Map<string, { overview: TeamOverview | null; stats: StatsRow | null }>();
   let impact = new Map<string, ImpactView>();
+  const boards = new Map<string, TeamPost[]>();
   const reports: TeamReport[] = [];
   if (signedIn && viewer) {
     const [{ data: mem }, { data: areaRows }] = await Promise.all([
@@ -70,7 +75,7 @@ export default async function MyPage({ searchParams }: PageProps<"/my">) {
     const admin = createAdminClient();
     // A team's Instagram numbers are fetched for the people on it; the admins' overview
     // of every channel has its own, guarded refresh (see src/lib/instagram-stats.ts).
-    const [, impactByTeam, overviewRows] = await Promise.all([
+    const [, impactByTeam, overviewRows, { data: postRows }] = await Promise.all([
       Promise.all(myTeams.map(async (a) => {
         const [{ data: ov }, stats] = await Promise.all([
           supabase.rpc("team_overview", { aid: a.id }),
@@ -82,7 +87,12 @@ export default async function MyPage({ searchParams }: PageProps<"/my">) {
       // What each of the person's channels has led to: figures, stories, form page opens.
       loadImpact(supabase, myTeams, siteUrl, now),
       viewer.isAdmin ? loadChannelOverview(supabase, admin, siteUrl, now) : Promise.resolve([] as ChannelRow[]),
+      // Each team's board (2026-12-09): pinned first, then the newest. RLS shows a team's posts to its people.
+      myTeams.length
+        ? supabase.from("team_posts").select("id, area_id, author_id, author_name, author_is_lead, body, mentions, pinned, created_at").in("area_id", myTeams.map((a) => a.id)).order("pinned", { ascending: false }).order("created_at", { ascending: false }).limit(300)
+        : Promise.resolve({ data: [] as TeamPost[] }),
     ]);
+    for (const p of (postRows ?? []) as TeamPost[]) { const list = boards.get(p.area_id) ?? []; if (list.length < 40) boards.set(p.area_id, [...list, p]); }
     impact = impactByTeam;
     channels = overviewRows;
     // The lead's view of each team they lead (admins: every team).
@@ -122,13 +132,10 @@ export default async function MyPage({ searchParams }: PageProps<"/my">) {
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8">
         {sp.denied && <p className="mb-4 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">You don&apos;t have access to that page.</p>}
         <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-bold">{signedIn ? "Dashboard" : "My videos"}</h1>
+          <h1 className="text-2xl font-bold">Dashboard</h1>
           <Link href="/upload" className="btn-primary">Record a video</Link>
         </div>
         {toClaim.length > 0 && <ClaimCard videos={toClaim} />}
-        {viewer?.isAnonymous && (
-          <p className="mt-3 text-sm text-muted">You&apos;re not signed in. These videos are tied to this browser only. <Link href="/login" className="underline">Sign in</Link> to keep them, set an upload goal and see your team.</p>
-        )}
 
         {signedIn && viewer && (
           <div className="mt-6 flex flex-col gap-6">
@@ -145,7 +152,17 @@ export default async function MyPage({ searchParams }: PageProps<"/my">) {
                 </div>
               ) : (
                 <div className="mt-2 flex flex-col gap-3">
-                  {myTeams.map((a) => <TeamStats key={a.id} team={a} overview={teamData.get(a.id)?.overview ?? null} stats={teamData.get(a.id)?.stats ?? null} impact={impact.get(a.id) ?? null} isLead={viewer.isAdmin || viewer.managedAreaIds.includes(a.id)} />)}
+                  {myTeams.map((a) => {
+                    const isLead = viewer.isAdmin || viewer.managedAreaIds.includes(a.id);
+                    // A lead can @ the people on the team who have given a name (never an email address: the board is the whole team's).
+                    const people = isLead ? (reports.find((r) => r.area.id === a.id)?.members ?? []).filter((m) => !m.isSelf && m.name !== m.email && m.name !== "Someone").map((m) => ({ id: m.userId, name: m.name })) : [];
+                    return (
+                      <div key={a.id} className="flex flex-col gap-3">
+                        <TeamStats team={a} overview={teamData.get(a.id)?.overview ?? null} stats={teamData.get(a.id)?.stats ?? null} impact={impact.get(a.id) ?? null} isLead={isLead} />
+                        <TeamBoard areaId={a.id} team={a.name} posts={boards.get(a.id) ?? []} viewerId={viewer.userId} isLead={isLead} people={people} />
+                      </div>
+                    );
+                  })}
                 </div>
               )}
               {channels.length > 0 && <div className="mt-3"><ChannelOverview rows={channels} /></div>}
@@ -155,9 +172,13 @@ export default async function MyPage({ searchParams }: PageProps<"/my">) {
 
             {reports.length > 0 && <LeadTeams reports={reports} isAdmin={viewer.isAdmin} siteUrl={siteUrl} />}
 
-            <ProfileCard name={profile?.display_name ?? ""} phone={profile?.phone ?? ""} email={viewer.email} />
+            <ProfileCard name={profile?.display_name ?? ""} phone={profile?.phone ?? ""} email={viewer.email} instagram={profile?.instagram_handle ?? ""} mentionEmails={profile?.mention_emails ?? true} onTeam={myTeams.length > 0} />
 
             <div className="flex flex-col gap-3">
+              <Link href="/my/videos" className="card flex items-center justify-between gap-3 hover:border-accent" data-my-videos>
+                <span className="text-sm"><b>My videos.</b> {videos.length === 0 ? "You have not sent one yet." : `${videos.length} sent · the latest: ${STATUS_LABEL[videos[0].status].toLowerCase()} (${formatDay(new Date(videos[0].created_at))}).`}</span>
+                <span className="shrink-0 text-sm text-accent">Open ›</span>
+              </Link>
               <Link href="/my/teams" className="card flex items-center justify-between gap-3 hover:border-accent">
                 <span className="text-sm"><b>Teams.</b> Join a team or start one, and your videos go straight to its lead.</span>
                 <span className="shrink-0 text-sm text-accent">Open ›</span>
@@ -172,35 +193,7 @@ export default async function MyPage({ searchParams }: PageProps<"/my">) {
           </div>
         )}
 
-        <section className="mt-8">
-          {signedIn && <h2 className="text-lg font-semibold">My videos</h2>}
-          {videos.length === 0 ? (
-            <p className="mt-6 text-center text-muted">No videos yet.</p>
-          ) : (
-            <ul className="mt-3 flex flex-col gap-3">
-              {videos.map((v) => (
-                <li key={v.id} className="card flex gap-4">
-                  <Thumb src={v.thumbnail} />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold">{STATUS_LABEL[v.status]}</div>
-                    <div className="mt-0.5 text-sm text-muted">{v.language ? `${v.language} · ` : ""}{areaLabel(v.area)} · {new Date(v.created_at).toLocaleDateString()}</div>
-                    {v.script?.body && <p className="mt-2 line-clamp-2 text-sm">{v.script.body}</p>}
-                    {v.status === "rejected" && v.rejection_note && <p className="mt-2 text-sm text-muted">Note from the team: {v.rejection_note}</p>}
-                    {v.status === "posted" && v.post_url && <a href={v.post_url} target="_blank" rel="noreferrer" className="mt-2 inline-block text-sm text-accent underline">See the post</a>}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
       </main>
     </>
   );
-}
-
-function Thumb({ src }: { src: string | null }) {
-  return src
-    // eslint-disable-next-line @next/next/no-img-element
-    ? <img src={src} alt="" className="h-20 w-14 shrink-0 rounded-md object-cover" />
-    : <div className="h-20 w-14 shrink-0 rounded-md bg-line" />;
 }
