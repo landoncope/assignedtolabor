@@ -218,7 +218,7 @@ try {
   st = await mockState();
   const asked = st.reviews[reviewsBefore];
   check("one request for the three videos", st.reviews.length === reviewsBefore + 1);
-  check("Claude got the transcript, the team, the picture check and one frame", asked?.images === 1 && asked.text.includes(TRANSCRIPT_START) && asked.text.includes("Captions Mock Team") && asked.text.includes("Frames of the picture provided: 1") && asked.text.includes("Language detected in the audio: tgl") && asked.text.includes("A short word about faith."), asked?.text.slice(0, 160));
+  check("Claude got the transcript, the team, the picture check and one frame", asked?.images === 1 && asked.text.includes(TRANSCRIPT_START) && asked.text.includes("Captions Mock Team") && asked.text.includes("Frames of the picture provided: 1") && asked.text.includes("Language detected in the audio: tgl") && asked.text.includes("A short word about faith."), asked?.text.slice(0, 160).replace(/\n/g, " "));
   check("with the model, the effort, the answer's schema and the refusal fallback", asked.model === "claude-opus-5-5" && asked.effort === "high" && asked.fallbacks === "default" && /server-side-fallback-2026-07-01/.test(asked.beta ?? "") && ["verdict", "reason", "concerns", "checks"].every((k) => asked.schemaKeys.includes(k)) && asked.systemChars > 1500, JSON.stringify({ model: asked.model, beta: asked.beta, fallbacks: asked.fallbacks, keys: asked.schemaKeys }));
   check("the request does not tell it what a person decided", !/approved|rejected|not selected|posted/i.test(asked.text));
   const vGr = await video(G.id, "ai_review_state, ai_review_error, ai_review");

@@ -1037,7 +1037,10 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     transcript, an outage counting nothing, the stored transcript reused, silence;
     every run limited with `?only=` to the script's own videos; since 2026-11-01 also the
     timed words, the cues and the headline stored with a new transcript, and an old
-    approved video retimed and headlined by the sweep (52 checks). **Why: the local build
+    approved video retimed and headlined by the sweep (52 checks); since 2026-12-09 also
+    the AI lead (its request, each kind of answer, the review page, the list and the
+    admins' readout; 76 checks), and the mock answers the SDK, which sends a key that
+    does not look like a real one as a bearer token. **Why: the local build
     talks to the LIVE database, and the first run of this check (2026-10-15) ran the
     sweep unrestricted, which captioned five real approved videos with the mock's fake
     transcript; they were reset by hand within the minute, before anything was
@@ -1422,6 +1425,11 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     that it would have posted; Travis's edits to the criteria; more frames (ffmpeg is
     already in the publish function); the minors gate; then a per-team switch for
     admins with a daily cap, posts only on "post", and an email to the leads for each.
+    **Proven against the real API 2026-12-09** (a local server, `?only=` four real
+    waiting videos, 22 s for the four): two English videos "post" with a faithful
+    one-line reason, a Mandarin one "post", and a Spanish one "person" because "in the
+    frame the speaker appears young, possibly under 18", which is the very case Travis
+    is worried about. Those four recommendations are real and stay on their videos.
   - **Channel figures from a shared sheet.** Gathering Israel answered through Travis:
     they will share totals per channel, the responses and what became of each person
     live in Google Sheets, they would share with another address, and they will write
@@ -1825,7 +1833,8 @@ redirects to localhost and the sign-in cookie does not follow across hostnames.
   video, nothing else. Reviewers and the server (no user id) are not restricted.
   `startPublish` also refuses a video that is not approved. **A new NOT NULL column on
   `videos` needs its default set in `guard_video_insert`, or browser uploads fail** (on
-  purpose: a column added later starts closed to uploaders). Security-definer
+  purpose: a column added later starts closed to uploaders; `ai_review_attempts` was
+  the first). Security-definer
   functions that change a video on an uploader's behalf (`claim_uploads`,
   `request_video_removal`) set `app.claiming` to pass the update guard.
 - Recorder pipeline (learned the hard way on 2026-09-11 from Landon's iPhone test):

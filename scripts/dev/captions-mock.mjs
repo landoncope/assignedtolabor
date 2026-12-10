@@ -61,7 +61,8 @@ createServer(async (req, res) => {
   }
 
   if (p === "/v1/messages" && req.method === "POST") {
-    if (!req.headers["x-api-key"]) return json(res, 401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } });
+    // The SDK sends a key that does not look like a real one ("mock-anthropic") as a bearer token.
+    if (!req.headers["x-api-key"] && !req.headers.authorization) return json(res, 401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } });
     const b = JSON.parse(await readBody(req) || "{}");
     // The AI lead's recommendation: a request with a JSON schema for its answer.
     if (b.output_config?.format) {
