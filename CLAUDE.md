@@ -1429,7 +1429,14 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     waiting videos, 22 s for the four): two English videos "post" with a faithful
     one-line reason, a Mandarin one "post", and a Spanish one "person" because "in the
     frame the speaker appears young, possibly under 18", which is the very case Travis
-    is worried about. Those four recommendations are real and stay on their videos.
+    is worried about. **Tuned the same night:** production's first runs then held three
+    more videos for ending with "give us a follow" (which is the script builder's own
+    invitation), one for a young-looking adult and one for a length we did not have,
+    so those three criteria were reworded, `REVIEW_CRITERIA_VERSION` became 2026-12-10
+    and the eight recommendations made under the first wording were cleared to be made
+    again. That is how to change the criteria: edit `REVIEW_CRITERIA`, change the
+    version, and null `ai_review`, `ai_review_state` and `ai_reviewed_at` on the rows
+    made under the old one.
   - **Channel figures from a shared sheet.** Gathering Israel answered through Travis:
     they will share totals per channel, the responses and what became of each person
     live in Google Sheets, they would share with another address, and they will write

@@ -19,7 +19,7 @@ import type { AiCheck, AiReview, AiVerdict, Script } from "./types";
  */
 export const REVIEW_MODEL = process.env.REVIEW_MODEL ?? "claude-opus-5-5";
 /** Change when the criteria change in substance; stored with each review. */
-export const REVIEW_CRITERIA_VERSION = "2026-12-09";
+export const REVIEW_CRITERIA_VERSION = "2026-12-10";
 export const MAX_ATTEMPTS = 3;
 /** Videos per sweep: each is one Claude call of some tens of seconds. */
 export const PER_SWEEP = 2;
@@ -30,18 +30,23 @@ export const SETTLE_MINUTES = 15;
 
 /**
  * What a video is checked against. Claude's draft of what a careful lead looks for;
- * Travis has not edited it yet. Shown on the review page and on /admin.
+ * Travis has not edited it yet. Shown on the review page and on /admin. First tuned
+ * hours after going live (2026-12-10): the first real answers held videos for ending
+ * with "give us a follow" (the script builder's own invitation), for a young-looking
+ * adult, and for a length we did not have. When the list changes in substance, change
+ * REVIEW_CRITERIA_VERSION and clear the recommendations made under the old one
+ * (ai_review, ai_review_state, ai_reviewed_at) so the sweep makes them again.
  */
 export const REVIEW_CRITERIA: { key: string; label: string; text: string }[] = [
   { key: "message", label: "The message", text: "A sincere, first-person expression of faith, hope or testimony of Jesus Christ, or an experience that points to Him. Complete enough to stand on its own: not cut off mid-thought, not a test recording, not about something else." },
   { key: "teachings", label: "The teachings", text: "In harmony with what The Church of Jesus Christ of Latter-day Saints teaches. Personal experience is welcome. Speculation presented as doctrine, claiming revelation or authority for other people, or speaking as if for the Church is not." },
   { key: "respect", label: "Respect", text: "Kind toward everyone: no criticism of other faiths, people or groups, no politics, no contention." },
   { key: "privacy", label: "Other people's privacy", text: "Nothing private about someone else: a named person together with a sensitive detail (health, sin, family trouble), an address or a phone number, confidential Church matters, or sacred details of temple worship." },
-  { key: "promotion", label: "No promotion", text: "Nothing for sale, no fundraising, no links or accounts pushed, no self-promotion." },
-  { key: "speaker", label: "The speaker", text: "An adult speaking for themselves. Any sign that the speaker is under 18 (an age, a school year, a parent's permission) means a person must look, because a minor needs a parent's consent." },
+  { key: "promotion", label: "No promotion", text: "Nothing for sale, no fundraising, no outside links, no pushing of a personal account or a business. Inviting viewers to follow this channel, to come and see or to learn more is welcome: that is what the videos are for." },
+  { key: "speaker", label: "The speaker", text: "An adult speaking for themselves. A sign that the speaker is under 18 (an age or a school year in their words, a parent's permission, or a frame that clearly shows a child or a young teenager) means a person must look, because a minor needs a parent's consent. A young adult is an adult: looking youthful is not a sign." },
   { key: "language", label: "The language", text: "Spoken in the team's language, and clear enough that the automatic transcript reads as sensible speech." },
   { key: "picture", label: "The picture", text: "From the frame provided: a person speaking to the camera in an ordinary setting, modestly presented, nothing offensive or distracting in view, no other clearly identifiable people (children above all), no screen or document showing private information." },
-  { key: "recording", label: "The recording", text: "Between 5 seconds and 3 minutes long, and the recording device did not find a frozen picture." },
+  { key: "recording", label: "The recording", text: "Between 5 seconds and 3 minutes long (a length we do not know is not a concern), and the recording device did not find a frozen picture." },
 ];
 const KEYS = REVIEW_CRITERIA.map((c) => c.key);
 
