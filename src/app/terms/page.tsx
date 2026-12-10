@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import LegalPage from "@/components/LegalPage";
+import { RELEASE_AGREE, RELEASE_POINTS, RELEASE_TITLE } from "@/lib/release";
 
 export const metadata: Metadata = { title: "Terms of service" };
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Terms of service" updated="September 10, 2026">
+    <LegalPage title="Terms of service" updated="December 9, 2026">
       <p>By using Assigned To Labor you agree to these terms.</p>
       <h2>Your videos</h2>
       <ul>
@@ -14,6 +15,12 @@ export default function TermsPage() {
         <li>Submitting a video does not guarantee it will be posted. Reviewers may decline any video for any reason.</li>
         <li>Do not submit content that is hateful, harassing, sexual, violent, misleading, or that you do not have the right to share.</li>
       </ul>
+      <h2 id="release">{RELEASE_TITLE}</h2>
+      <p>Before your first video we ask you to agree to this, once. We keep a record of when you did.</p>
+      <ul>
+        {RELEASE_POINTS.map((p) => <li key={p}>{p}</li>)}
+      </ul>
+      <p>What you tick: &ldquo;{RELEASE_AGREE}&rdquo;</p>
       <h2>Our service</h2>
       <ul>
         <li>The service is run by volunteers and provided as is, without warranties. We may change or stop it at any time.</li>

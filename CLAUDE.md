@@ -4,7 +4,7 @@ Owner: Landon Cope (landon@highpsiproducts.com). Product owner: Travis (non-tech
 Claude owns this repo: language, dependencies, architecture, and this file. Keep CLAUDE.md
 current whenever a decision is made or reversed. Dates below are absolute (YYYY-MM-DD).
 
-## Status (2026-11-12)
+## Status (2026-12-09)
 
 **MVP is live in production at https://assignedtolabor.org.** Landon and Travis are
 admins and are testing. Working and verified: anonymous upload with portrait 9:16
@@ -94,8 +94,20 @@ followers, last post, posts in 7 and 30 days, videos waiting) on the dashboard a
 Admin page (PR #9), and the last three channels got their Instagram accounts: Spanish
 @hasta.reconocerle, Swahili @yesu.ndiye.njia, French now @ensemble_en_christ_, all
 invited as testers of the Meta app (Pending until each accepts).
+**2026-12-09: a month on, and Travis's next list.** The site ran untouched for four
+weeks: English posts most days (30 Reels in all, the last today), Spanish connected on
+12-04 and has posted twice, Philippines and Slovak are connected, Taiwan is not, and a
+Team Brazil exists. Travis then sent eight requests and Gathering Israel's answers in
+one message, and Landon handed the lot over ("deal with it all for me"). Shipped the
+same day: a release asked once before the first video, "collaborate with my personal
+account" at upload, a "remove my video" request, separate Dashboard and My videos tabs,
+a team board with @mentions, the AI lead as a trial that recommends and posts nothing,
+and channel figures read from a shared sheet of totals. Scoped and not built: parental
+consent for minors. And, found on the way and fixed first: any session could have put a
+video on a team's Instagram without review (see "A video row from a browser" under Data
+model). See the 2026-12-09 bullet below and the Decisions of that date.
 
-### Where we paused (2026-11-12: form pages, channel results and the admins' channel overview are live; waiting on Gathering Israel's answers and on three new accounts accepting their tester invites)
+### Where we paused (2026-12-09: Travis's December list is live; waiting on his answers about the AI lead's criteria, minors, fonts and the release wording, and on Gathering Israel filling a sheet of totals)
 
 Nothing is half-built. Pick up here.
 
@@ -451,6 +463,28 @@ Nothing is half-built. Pick up here.
   `videos` bucket from the 2026-10-15 captions check
   (`e68f6051-4197-49d8-94c3-fa02feb8a3bd/captions-1792081503653-2.mp4`); PR #5
   (`mic-gain`) still open.
+
+- **2026-12-09, Travis's December list (everything is under Decisions; this is what is
+  waiting on whom).** **A hole closed first:** the videos insert policy checked only the
+  owner, so any session, an anonymous one included, could insert a row already approved
+  and queued (or queue its own pending row by update) and the publish cron would have
+  posted it to the team's Instagram; proven in a rolled-back transaction, no sign in the
+  data that anyone ever did (every decided, queued or posted row has its reviewer, every
+  file is in its owner's folder), fixed in the database within the hour and pushed
+  (690b204). **Waiting on Travis:** (1) the AI lead's criteria (Claude's draft is on
+  /admin under "What it checks each video against") and, after a few weeks of its
+  answers next to the leads', whether it may ever post by itself; (2) his go on the
+  parental-consent design (scoped, see Decisions) and a lawyer's eye on both releases;
+  (3) the caption and headline fonts he offered to send; (4) whether board mentions
+  should also reach a whole team at once. **Waiting on Gathering Israel** (Landon is in
+  the WhatsApp chat with them since 2026-12-09; they agreed to share totals per channel
+  and to write the baptism stories): one Google Sheet with a row per channel, shared by
+  link, pasted on /admin under "Results from a shared sheet"; and their word on the
+  forms showing inside assignedtolabor.org/<team> and the bios pointing there. **Still
+  open from 11-12:** Taiwan reconnecting, the French and Swahili accounts accepting
+  their tester invites and connecting, the "ASL" request under Team requests, the two
+  test Reels on @landon_cope, ensembleenchrist1 on the Meta app's roles, one stray test
+  clip in the bucket, PR #5.
 
 ### After the 2026-09-19 event (do these, then delete this list)
 
@@ -966,6 +1000,9 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     only 12 min) and the Claude API (Sonnet 5.5 by default, about a cent per caption;
     `CAPTION_MODEL` overrides). A normal month here is under an hour of audio; if a
     month's allowance runs out the review page simply falls back to the script.
+  - Since 2026-12-09 the Claude call goes through the Anthropic SDK (`src/lib/claude.ts`,
+    no retries inside a call, `ANTHROPIC_BASE` still points it at the mock); the request
+    itself is unchanged.
   - Code: `src/lib/captions.ts` (ElevenLabs `POST /v1/speech-to-text` with
     `model_id=scribe_v2` and `source_url` = a 1-hour signed Storage URL, synchronous,
     language auto-detected; one Claude Messages call with a system prompt that asks for
@@ -1000,16 +1037,19 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     transcript, an outage counting nothing, the stored transcript reused, silence;
     every run limited with `?only=` to the script's own videos; since 2026-11-01 also the
     timed words, the cues and the headline stored with a new transcript, and an old
-    approved video retimed and headlined by the sweep (52 checks). **Why: the local build
+    approved video retimed and headlined by the sweep (52 checks); since 2026-12-09 also
+    the AI lead (its request, each kind of answer, the review page, the list and the
+    admins' readout; 76 checks), and the mock answers the SDK, which sends a key that
+    does not look like a real one as a bearer token. **Why: the local build
     talks to the LIVE database, and the first run of this check (2026-10-15) ran the
     sweep unrestricted, which captioned five real approved videos with the mock's fake
     transcript; they were reset by hand within the minute, before anything was
     deployed or seen.** Never call a sweep route bare from a local test.
 - **Dashboard (2026-10-30, Travis's request, built the same day; PR #6).** `/my`,
-  where sign-in lands, is now the dashboard (heading "Dashboard"; the nav tab keeps
-  its "My videos" label because Travis asked for the tabs to stay exactly as they
-  are; renaming it is one word in `Nav.tsx` if he wants). Anonymous sessions still get
-  the plain "My videos" list. Signed in, top to bottom:
+  where sign-in lands, is the dashboard. (Until 2026-12-09 its tab still said "My
+  videos" and the list sat at the bottom; Travis then asked for two tabs, and the list
+  is `/my/videos`, which is also all an anonymous session gets.) Signed in, top to
+  bottom:
   - **Your team(s):** for each team the person is on (member or lead), a card with
     what Instagram says about the team's account and what this site knows
     (`src/app/my/TeamStats.tsx`). From Instagram, with the permissions we already
@@ -1298,6 +1338,142 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     it shows the English team's real form in a throwaway team's page and never
     submits it; its test videos are marked as already notified so no sweep emails
     anyone).
+- **Travis's December list (2026-12-09; PR #10, migration
+  `20261209150000_december_requests.sql`).** Eight requests and one brainstorm, each
+  small, decided and built in one day at Landon's "deal with it all".
+  - **The release.** Travis: "a waiver question when someone creates a first
+    video/creates an account that gives us the right to use their words, likeness, and
+    image in a post." It is a third "before you start" screen in the upload flow
+    (`src/lib/release.ts`: the title, four points, the sentence ticked, and
+    `RELEASE_VERSION`, a date): permission to use the video including words, voice,
+    image and likeness on the team's accounts, to edit it for that, no payment, they
+    keep ownership, and they can ask for a post to be taken down from My videos. A real
+    tick, asked ONCE per person: `profiles.release_version` (an anonymous session has a
+    profile too, so the same browser is not asked twice), and every upload carries
+    `videos.release_version` with `release_accepted_at` stamped by the database, never
+    the browser. Changing `RELEASE_VERSION` asks everyone again. The same words are on
+    /terms. The review page says "Release agreed <date>", or for older videos "Sent
+    before the release was asked". Not asked at account creation: an account that never
+    uploads has nothing to release, and the first upload asks. **The wording is
+    Claude's draft; nobody with legal training has read it,** it names no legal entity
+    (there is none we know of), and it says nothing about age on purpose (see minors).
+  - **Collaborate with the uploader's own account.** Travis's wording on the language
+    step: "Would you like us to collaborate with your personal account when we post
+    this?", then the handle (`cleanInstagramHandle`: an @, capitals or a profile link
+    are tidied; anything else is refused in place). `videos.uploader_instagram`, and
+    `profiles.instagram_handle` so the next upload starts ticked (also editable under
+    About you). On the review page the Collaborators box starts with the uploader, then
+    the team's usual (`suggestedCollaborators` in `instagram.ts`, three at most), and
+    says who that account is; the lead can still change it. The "posted" email tells
+    the uploader to accept the invite in the Instagram app. A mistyped handle makes
+    Instagram refuse the post with its reason and the existing "clear the collaborators
+    box" hint.
+  - **Remove my video.** A link on each row of My videos. Not yet posted: withdrawn on
+    the spot ("Withdraw this video", asks first): the row becomes not selected with
+    "Withdrawn by the uploader.", the files are deleted at once, no email goes out, and
+    a lead cannot move it back. Posted: "Ask to have it taken down", because **the
+    Instagram API deletes media only for Facebook Login apps, not Instagram Login ones
+    like ours** (Meta's reference, read 2026-12-09), so only a person in the Instagram
+    app can: the request (`videos.removal_requested_at`, `removal_reason`) raises a red
+    banner on /review, a badge in the Posted list (those sort first), a card on the
+    video with how to delete a Reel, and one email to the team's leads (admins when it
+    has none; `removal_request`). The lead deletes it in Instagram and taps "I deleted
+    it from Instagram" (`markRemoved`: `removed_at`, `removed_by`); the uploader is
+    emailed (`removal_done`). A post someone wants down cannot be moved back to Ready
+    to post. `request_video_removal(vid, reason)` is the security-definer function
+    behind it (the uploader's own video only; not while a post is in flight).
+  - **Dashboard and My videos are separate tabs.** `/my` is the dashboard, `/my/videos`
+    the list (with the removal links and the "is this yours?" claim card); the dashboard
+    keeps one line linking to it. An anonymous upload session has only My videos (`/my`
+    sends it on). On a phone the tabs scroll sideways and the name gives way to the mark.
+    This reverses Travis's 2026-10-30 "leave the tabs as they are".
+  - **The team board.** Under each team's numbers on the dashboard
+    (`src/app/my/TeamBoard.tsx`, table `team_posts`): short messages everyone on the
+    team reads and anyone on it can write. A lead types @ and picks a person (only
+    people who have given a name are offered, so no email address ever lands on the
+    board); that person gets one email (`board_mention`, sent at once from the action,
+    at most one per person per team per hour, none if they unticked "Email me when my
+    team lead mentions me" under About you, `profiles.mention_emails`). Leads pin and
+    remove any message; an author removes their own. The author's name and whether
+    they lead, and who is mentioned, are stamped by a trigger (`stamp_team_post`):
+    teammates cannot read each other's profiles, only a lead's post mentions anyone,
+    and only people on the team. Twelve posts an hour per person. Not built: replies as
+    threads, an @everyone, a "new since your last visit" mark, live updates.
+  - **The AI lead, as a trial that only recommends.** Travis: "worth experimenting with
+    an AI channel lead. A bot that vets videos and hits send." Built: the vetting,
+    shown to people; not the sending. `src/lib/ai-review.ts`, cron `/api/cron/ai-review`
+    every 3 minutes, two videos a run: one Claude call (Opus 5.5 by default,
+    `REVIEW_MODEL` overrides; effort high; the answer constrained to a JSON schema; the
+    server-side refusal fallback on) with the transcript, the facts we hold, the
+    device's picture check and ONE frame (the stored thumbnail), against nine written
+    criteria (`REVIEW_CRITERIA`: the message, the teachings, respect, other people's
+    privacy, no promotion, the speaker being an adult, the language, the picture, the
+    recording). It answers post / person / no with a one-sentence reason, up to four
+    things to look at, and a mark per criterion (`videos.ai_review`). A "post" that
+    lists a concern is held for a person; a request Claude declines is too. The review
+    page shows the card ("A recommendation only: you decide", and that it has not
+    watched the video), the To review list a badge, and /admin how often it agrees with
+    the leads, since it also reads the videos they have already decided (120 days back;
+    never told the decision; a video its uploader withdrew is left out). An unscoped
+    run waits 15 minutes after an upload (a test's videos are in the live database for
+    a few minutes). `AI_REVIEW_DISABLED=1` stops it. About 3 cents a video. **Why it
+    does not post:** it sees one frame and reads a transcript, so it cannot vouch for
+    the picture or the tone; it cannot tell a minor (Travis raised minors in the same
+    message); the criteria are Claude's draft, not Travis's; and a wrong post cannot be
+    undone from here (see Remove my video). The path to sending: a few weeks of its
+    answers next to the leads', the number to watch being videos a lead turned down
+    that it would have posted; Travis's edits to the criteria; more frames (ffmpeg is
+    already in the publish function); the minors gate; then a per-team switch for
+    admins with a daily cap, posts only on "post", and an email to the leads for each.
+    **Proven against the real API 2026-12-09** (a local server, `?only=` four real
+    waiting videos, 22 s for the four): two English videos "post" with a faithful
+    one-line reason, a Mandarin one "post", and a Spanish one "person" because "in the
+    frame the speaker appears young, possibly under 18", which is the very case Travis
+    is worried about. Those four recommendations are real and stay on their videos.
+  - **Channel figures from a shared sheet.** Gathering Israel answered through Travis:
+    they will share totals per channel, the responses and what became of each person
+    live in Google Sheets, they would share with another address, and they will write
+    the baptism stories. What was built reads a sheet of TOTALS, not their response
+    sheets, so no name or phone number ever reaches us: one row per channel (the team's
+    name, language, page address or Instagram handle) with asked / sent on / baptized,
+    kept by them (typed, or formulas over their own sheets), shared as "Anyone with the
+    link: Viewer". Google serves such a sheet as CSV with no credential
+    (`…/export?format=csv&gid=`), so there is no service account and no key. An admin
+    pastes the link on /admin ("Results from a shared sheet": the card shows each row
+    and the team it matched, and refuses a link it cannot read with what to change);
+    `/api/cron/impact` reads it every six hours into `team_impact_reports` with source
+    'sheet' (an empty cell keeps the last known figure; an unchanged sheet only moves
+    the report's day, so "+N since" keeps comparing with the last real change). Figures
+    that come from the sheet are not typed over on the dashboard; stories still are
+    (Gathering Israel sends them, a lead or an admin pastes them). The link lives in
+    `site_settings` (admins only) under `impact_sheet`. If they would rather share the
+    response sheets themselves, that needs a Google service account (an identity to
+    create, with Landon's yes) and a look at their columns; nothing of that is built.
+  - **Minors: scoped, NOT built.** The design Travis and Landon landed on: the form asks
+    age and a parent's email, the parent signs a short release from an email link, the
+    video waits until it is signed, and under 13 only if the parent uploads it. What it
+    takes. Form: an age step (18 or older / 13 to 17 / under 13; a bracket, not a
+    birthday); 13 to 17 adds the parent's name and email (not the uploader's own) and
+    says the video waits; under 13 stops with "ask a parent to send it from their own
+    phone", and an adult's release gains "a child of mine appears in this video and I
+    agree for them"; no collaborator question for a minor. Parent: an email with a
+    link to a page needing no account where they watch the video, read the release,
+    type their name and sign, or decline (which withdraws it); a reminder after three
+    days, withdrawn after fourteen; the name typed, the time and the release version
+    are the record. Review: a "waiting for a parent" state that the leads' list keeps
+    apart, the approve and post buttons off until signed with the same lock in the
+    actions, in `startPublish` and in a database check; the parent's name and date on
+    the page; "this looks like a minor" for a lead (or the AI lead) to move an "adult"
+    upload into that state. About the size of the team lead application (which is the
+    same shape: a form, an emailed link, a page that acts on it). What it cannot do: a
+    teenager can tap "18 or older" or give a second address of their own, short of
+    checking identity. To decide with a lawyer: the release's wording, and whether a
+    typed name is enough where the channels are (the EU's age of consent for data is
+    16 in Slovakia). /terms has said since September that a parent must agree for
+    anyone under 18; nothing has ever asked.
+  - **Fonts for the headline and captions:** yes, easy (`buildAss` in `render.ts`, one
+    style each; a font is a file in `assets/fonts` with its licence). Waiting for
+    Travis's choices; a per-team look is a small addition.
 - **One-tap posting, researched 2026-10-03** (primary sources read that day by a
   research agent; notes in the session scratchpad are not kept, so the facts are here):
   - Instagram, with "Instagram API with Instagram Login" (permissions
@@ -1372,11 +1548,19 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
    should be AI-drafted (Travis: yes, and an AI video description too); built the
    same day, see "AI-suggested captions" under Decisions.
 
-4. Referrals and outcomes (asked 2026-11-12): who at Gathering Israel to work with;
-   where each channel's form responses and their outcomes are kept and whether they
-   will share counts per channel (and how: a shared sheet, a script, or the form
-   moving to our page); whether the forms may show inside assignedtolabor.org/<team>
-   and the bios point there; who writes the baptism stories.
+4. Referrals and outcomes (asked 2026-11-12). ANSWERED 2026-12-09 through Travis:
+   Gathering Israel will share totals per channel, the data lives in Google Sheets,
+   they write the baptism stories, and Landon is in the WhatsApp chat with them. STILL
+   OPEN: the sheet of totals itself (asked of them 2026-12-09), and whether the forms
+   may show inside assignedtolabor.org/<team> and the bios point there.
+5. The AI lead (asked 2026-12-09): Travis's edits to the nine criteria; after a few
+   weeks of its answers beside the leads', whether and for which teams it may post.
+6. Minors (asked 2026-12-09): his go on the parental-consent design as scoped; who
+   reads the wording of the two releases; whether a lawyer or the Church's own youth
+   guidelines change anything; what to do about videos of minors already posted, if
+   there are any (only the leads would know).
+7. Captions (asked 2026-12-09): the font and style he wants for the headline and the
+   captions, and whether every channel shares one look.
 
 ## Codebase
 
@@ -1415,17 +1599,23 @@ assets/fonts/               Noto Sans Bold and Noto Sans TC Bold (OFL) for the c
 src/lib/team-page.ts        a team's page address (slug rules, reserved words) and its form link (resolve, embed or forward)
 src/lib/impact.ts           what a channel has led to: the three figures, growth, the sentence for emails, loadImpact
 src/lib/channel-overview.ts every channel at a glance for admins: members, followers, last post, posts in 7 and 30 days
+src/lib/release.ts          the release asked before a first video (wording, RELEASE_VERSION) and cleanInstagramHandle
+src/lib/claude.ts           the one Claude client (Anthropic SDK): captions and the AI lead call through it
+src/lib/ai-review.ts        the AI lead: criteria, the recommendation call, its sweep, agreement with the leads
+src/lib/impact-sheet.ts     channel figures from a shared sheet of totals (CSV by link), the sync
 src/components/             Nav, VideoRecorder (multi-clip + teleprompter), VideoPlayer (signed URL),
                             InstagramConnections (connect/disconnect a team's account),
-                            ChannelOverview (the admins' table of every channel)
+                            ChannelOverview (the admins' table of every channel),
+                            AiLead (the AI lead's card, badge and the admins' readout)
 src/app/                    / landing, /upload flow, /qr poster, /login, /auth/*, /my (the
-                            dashboard: team numbers, upload goal, the lead's view, my videos),
+                            dashboard: team numbers and board, upload goal, the lead's view),
+                            /my/videos (my videos, with "remove my video"),
                             /my/teams (join/start a team), /lead (+/video: team lead
                             application), /review (+/[id], /requests), /admin,
                             /api/videos/[id]/{playback-url,publish-status,render},
                             /api/lead-applications/[id]/playback-url,
                             /api/instagram/{connect,callback,deauthorize,data-deletion},
-                            /api/cron/{purge,notify,publish,captions},
+                            /api/cron/{purge,notify,publish,captions,ai-review,impact},
                             /[team] (a team's form page, assignedtolabor.org/<slug>) and
                             /api/team-page/open (its open counter)
 ```
@@ -1444,9 +1634,17 @@ Tests that need NO captcha change (they never sign in anonymously or by password
 rolled-back transaction, by setting the JWT claims Postgres sees),
 `scripts/dev/profiles-guard-check.sh` (8), `scripts/dev/dashboard-sql-check.sh`
 (23, same harness), `scripts/dev/render-sql-check.sh` (4),
-`scripts/dev/impact-sql-check.sh` (28), `node scripts/dev/team-page-check.mjs
-http://localhost:3001 [dir]` (50 browser checks of team pages, channel results and the
-admins' channel overview) and
+`scripts/dev/impact-sql-check.sh` (28), `scripts/dev/videos-guard-check.sh` (17: what
+a browser session may write to `videos`), `scripts/dev/december-sql-check.sh` (30: the
+release stamp, "remove my video", the team board, the admin-only settings),
+`node scripts/dev/team-page-check.mjs http://localhost:3001 [dir]` (50 browser checks
+of team pages, channel results and the admins' channel overview),
+`node scripts/dev/december-check.mjs http://localhost:3001 [dir]` (69 browser checks of
+the release and collaborator question in the upload flow, the two tabs, "remove my
+video" both ways, the team board and its mention emails, and the shared sheet, which
+is a CSV server the script runs; build with `IMPACT_SHEET_TEST_HOST=127.0.0.1:3995`
+and no Turnstile key; it uploads through the real flow as a signed-in member, which
+needs no captcha) and
 `node scripts/dev/lead-flow-check.mjs http://localhost:3001 fake-cam.y4m [dir]` (44
 browser checks of the team lead application; build and start with
 `NEXT_PUBLIC_TURNSTILE_SITE_KEY= NEXT_PUBLIC_SITE_URL=http://localhost:3001`). Their
@@ -1618,6 +1816,27 @@ redirects to localhost and the sign-in cookie does not follow across hostnames.
 - Authorization lives in RLS (`is_admin()`, `can_manage_area()`), not in app code.
   Server actions in `src/app/review/actions.ts` and `src/app/admin/actions.ts` only shape
   the write. The `guard_video_update` trigger stops uploaders changing status.
+- **A video row from a browser (2026-12-09, migration
+  `20261209100000_guard_video_insert.sql`).** Until that day the insert policy checked
+  `user_id = auth.uid()` and nothing else, and the update guard pinned a list of
+  columns that had not kept up with the posting ones. So any session, an anonymous one
+  included, could insert a row with `status = 'approved'` and `publish_state =
+  'queued'` (or queue its own pending video), and the publish cron, which did not look
+  at `status`, would have posted it to the team's Instagram unreviewed; `storage_path`
+  and `render_path` could name someone else's file (and `playback-url?rendered=1`
+  signs `render_path` with the service role). Now both triggers work from a list of
+  what IS allowed: `guard_video_insert` keeps the descriptive columns (and
+  `uploader_instagram`, `release_version`), sets every other column to its default,
+  stamps the release time, and refuses a file outside the caller's folder;
+  `guard_video_update` lets an uploader change `language`, `script`, `uploader_name`,
+  `uploader_note`, `thumbnail`, `duration_seconds` and the team of their own pending
+  video, nothing else. Reviewers and the server (no user id) are not restricted.
+  `startPublish` also refuses a video that is not approved. **A new NOT NULL column on
+  `videos` needs its default set in `guard_video_insert`, or browser uploads fail** (on
+  purpose: a column added later starts closed to uploaders; `ai_review_attempts` was
+  the first). Security-definer
+  functions that change a video on an uploader's behalf (`claim_uploads`,
+  `request_video_removal`) set `app.claiming` to pass the update guard.
 - Recorder pipeline (learned the hard way on 2026-09-11 from Landon's iPhone test):
   - The bucket allow-list rejects content types with parameters. MediaRecorder reports
     e.g. `video/mp4;codecs=avc1,mp4a`, so `upload-video.ts` sends `baseMimeType()`.
@@ -1894,7 +2113,9 @@ redirects to localhost and the sign-in cookie does not follow across hostnames.
   id and secret, not the Meta app's; see "Meta app" under Account setup),
   `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `CRON_SECRET`, `RESEND_API_KEY`,
   `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `ELEVENLABS_API_KEY`, `ANTHROPIC_API_KEY` (2026-10-15,
-  AI captions; optional `CAPTION_MODEL`), `RENDER_DISABLED` and `RENDER_TEST_HOOKS`
+  AI captions; optional `CAPTION_MODEL`; since 2026-12-09 the AI lead uses the same key,
+  with optional `REVIEW_MODEL` and `AI_REVIEW_DISABLED=1`; tests only:
+  `IMPACT_SHEET_TEST_HOST`), `RENDER_DISABLED` and `RENDER_TEST_HOOKS`
   (2026-11-01, optional; see "Captions drawn into the video"), `INSTAGRAM_INSIGHTS` (2026-10-30, optional,
   `1` asks for the insights permission at Connect; see Dashboard under Decisions).
   Template in `.env.example`.

@@ -5,6 +5,8 @@
 // (and any ELEVENLABS_API_KEY / ANTHROPIC_API_KEY). The transcription HEADs the
 // source_url it is given, like the real service fetching the file. Switches, one-shot
 // unless noted: /__config?stt=quota|fail|empty  /__config?claude=garbage|overloaded
+// The AI lead's request (it carries output_config.format) is answered with a canned
+// recommendation: "post" unless /__config?review=person|no|garbage|refusal|overloaded.
 // GET /__state shows what happened; POST /__reset clears it.
 import { createServer } from "node:http";
 
@@ -13,7 +15,13 @@ const TRANSCRIPT = "Kumusta po. Gusto ko lang ibahagi na ang panalangin ang nagb
 // Scribe's words with times (2026-11-01): one every 0.3 s, with a spacing entry between, like the real answer.
 const WORDS = TRANSCRIPT.split(" ").flatMap((text, i) => [{ text, start: 0.5 + i * 0.3, end: 0.5 + i * 0.3 + 0.25, type: "word" }, { text: " ", start: 0.75 + i * 0.3, end: 0.8 + i * 0.3, type: "spacing" }]);
 const HEADLINE = "Hindi ako nag-iisa";
-const state = { stt: [], claude: [], fetched: [], next: { stt: null, claude: null } };
+const state = { stt: [], claude: [], reviews: [], fetched: [], next: { stt: null, claude: null, review: null } };
+const REVIEW_KEYS = ["message", "teachings", "respect", "privacy", "promotion", "speaker", "language", "picture", "recording"];
+const REVIEWS = {
+  post: { verdict: "post", reason: "She says prayer gave her peace after losing her job and invites viewers to pray tonight.", concerns: [], checks: {} },
+  person: { verdict: "person", reason: "Sincere, but she names a neighbour together with his illness.", concerns: ["Names a third person with a health detail: \u201cmy neighbour Jun, who has cancer\u201d."], checks: { privacy: "concern" } },
+  no: { verdict: "no", reason: "This is an advertisement, not a testimony.", concerns: ["Sells a product and gives a link."], checks: { message: "concern", promotion: "concern" } },
+};
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const json = (res, status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
 const readBody = (req) => new Promise((resolve) => { const chunks = []; req.on("data", (c) => chunks.push(c)); req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8"))); });
@@ -24,10 +32,11 @@ createServer(async (req, res) => {
   const p = url.pathname;
   log(req.method, p);
   if (p === "/__state") return json(res, 200, state);
-  if (p === "/__reset") { state.stt = []; state.claude = []; state.fetched = []; state.next = { stt: null, claude: null }; return json(res, 200, { ok: true }); }
+  if (p === "/__reset") { state.stt = []; state.claude = []; state.reviews = []; state.fetched = []; state.next = { stt: null, claude: null, review: null }; return json(res, 200, { ok: true }); }
   if (p === "/__config") {
     if (url.searchParams.has("stt")) state.next.stt = url.searchParams.get("stt") || null;
     if (url.searchParams.has("claude")) state.next.claude = url.searchParams.get("claude") || null;
+    if (url.searchParams.has("review")) state.next.review = url.searchParams.get("review") || null;
     return json(res, 200, state.next);
   }
 
@@ -52,8 +61,22 @@ createServer(async (req, res) => {
   }
 
   if (p === "/v1/messages" && req.method === "POST") {
-    if (!req.headers["x-api-key"]) return json(res, 401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } });
+    // The SDK sends a key that does not look like a real one ("mock-anthropic") as a bearer token.
+    if (!req.headers["x-api-key"] && !req.headers.authorization) return json(res, 401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } });
     const b = JSON.parse(await readBody(req) || "{}");
+    // The AI lead's recommendation: a request with a JSON schema for its answer.
+    if (b.output_config?.format) {
+      const blocks = (b.messages ?? []).flatMap((m) => (Array.isArray(m.content) ? m.content : []));
+      const text = blocks.filter((c) => c.type === "text").map((c) => c.text).join("\n");
+      state.reviews.push({ model: b.model, beta: req.headers["anthropic-beta"] ?? null, fallbacks: b.fallbacks ?? null, effort: b.output_config.effort ?? null, images: blocks.filter((c) => c.type === "image").length, systemChars: (b.system ?? "").length, schemaKeys: Object.keys(b.output_config.format.schema?.properties ?? {}), text });
+      const mode = state.next.review; state.next.review = null;
+      if (mode === "overloaded") return json(res, 529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } });
+      const base = { id: `msg_mock_review_${state.reviews.length}`, type: "message", role: "assistant", model: b.model, usage: { input_tokens: 2400, output_tokens: 160 } };
+      if (mode === "refusal") return json(res, 200, { ...base, content: [], stop_reason: "refusal", stop_details: { type: "refusal", category: null, explanation: "mock" } });
+      const r = REVIEWS[mode] ?? REVIEWS.post;
+      const answer = mode === "garbage" ? "I would rather not say." : JSON.stringify({ ...r, checks: Object.fromEntries(REVIEW_KEYS.map((k) => [k, r.checks[k] ?? "ok"])) });
+      return json(res, 200, { ...base, content: [{ type: "thinking", thinking: "", signature: "mock" }, { type: "text", text: answer }], stop_reason: "end_turn" });
+    }
     const user = (b.messages ?? []).map((m) => (typeof m.content === "string" ? m.content : "")).join("\n");
     state.claude.push({ model: b.model, systemChars: (b.system ?? "").length, user });
     const mode = state.next.claude; state.next.claude = null;

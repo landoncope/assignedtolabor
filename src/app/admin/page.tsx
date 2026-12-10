@@ -1,16 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AiLeadSummary } from "@/components/AiLead";
 import ChannelOverview from "@/components/ChannelOverview";
 import InstagramConnections from "@/components/InstagramConnections";
 import Nav from "@/components/Nav";
 import { requireAdmin } from "@/lib/auth";
+import { loadAgreement } from "@/lib/ai-review";
 import { loadChannelOverview } from "@/lib/channel-overview";
+import { loadSheetSetting } from "@/lib/impact-sheet";
 import { siteUrl } from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { instagramNotice } from "@/lib/instagram-notice";
 import type { Area, Profile } from "@/lib/types";
 import AreasAdmin, { type AreaWithManagers } from "./AreasAdmin";
+import ImpactSheetAdmin from "./ImpactSheetAdmin";
 import UsersAdmin from "./UsersAdmin";
 
 export const metadata: Metadata = { title: "Admin" };
@@ -20,7 +24,9 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const notice = instagramNotice(sp);
   const viewer = await requireAdmin("/admin");
   const supabase = await createClient();
-  const [channels, { data: areas }, { data: managers }, { data: invites }, { data: members }, { count: teamRequestCount }, { count: leadCount }, { data: users }] = await Promise.all([
+  const [agreement, sheet, channels, { data: areas }, { data: managers }, { data: invites }, { data: members }, { count: teamRequestCount }, { count: leadCount }, { data: users }] = await Promise.all([
+    loadAgreement(supabase),
+    loadSheetSetting(supabase),
     loadChannelOverview(supabase, createAdminClient(), siteUrl),
     supabase.from("areas").select("*").order("sort_order").order("name"),
     supabase.from("area_managers").select("area_id, user_id, profile:profiles(id, email, display_name)"),
@@ -49,6 +55,8 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           {requestCount ? `${requestCount} team ${requestCount === 1 ? "request is" : "requests are"} waiting` : "Team requests"} ›
         </Link>
         {channels.length > 0 && <div className="mt-6"><ChannelOverview rows={channels} /></div>}
+        <div className="mt-10"><AiLeadSummary agreement={agreement} /></div>
+        <div className="mt-10"><ImpactSheetAdmin setting={sheet} /></div>
         <section className="mt-10">
           <h2 className="text-lg font-semibold">Teams and leads</h2>
           <p className="mt-1 text-sm text-muted">A team is a place plus a language. Leads review everything sent to their team and approve people who ask to join it. Add a lead by email; if they haven&apos;t signed in yet, it takes effect the first time they do.</p>

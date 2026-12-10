@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { isCueList } from "@/lib/caption-cues";
 import { pictureWarning } from "@/lib/capture-meta";
+import { suggestedCollaborators } from "@/lib/instagram";
 import { areaLabel, type Area, type PublishState, type RenderState, type VideoWithArea } from "@/lib/types";
-import { approveVideo, assignArea, deleteVideo, markPosted, postToInstagram, rejectVideo, reopenVideo, skipRender, unpostVideo } from "../actions";
+import { approveVideo, assignArea, deleteVideo, markPosted, markRemoved, postToInstagram, rejectVideo, reopenVideo, skipRender, unpostVideo } from "../actions";
 import CaptionsCard from "./CaptionsCard";
 
 const MAX_CAPTION = 2200;
@@ -19,8 +20,9 @@ export default function ReviewActions({ video, areas, caption: scriptCaption, is
   const [postUrl, setPostUrl] = useState("");
   const suggested = video.ai_caption ?? "";
   const [caption, setCaption] = useState(video.post_caption ?? (suggested || scriptCaption));
-  // Collaborators (2026-11-01): the team's usual invitees, or what this post was last sent with.
-  const usual = (video.area?.instagram_collaborators ?? []).map((u) => `@${u}`).join(", ");
+  // Collaborators (2026-11-01): what this post was last sent with, or the uploader's own account
+  // when they asked for it at upload (2026-12-09) followed by the team's usual invitees.
+  const usual = suggestedCollaborators(video.uploader_instagram, video.area?.instagram_collaborators).map((u) => `@${u}`).join(", ");
   const [collaborators, setCollaborators] = useState(video.post_collaborators?.length ? video.post_collaborators.map((u) => `@${u}`).join(", ") : usual);
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -28,6 +30,7 @@ export default function ReviewActions({ video, areas, caption: scriptCaption, is
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmPosted, setConfirmPosted] = useState(false);
   const [confirmUnpost, setConfirmUnpost] = useState(false);
+  const [confirmRemoved, setConfirmRemoved] = useState(false);
   const [publish, setPublish] = useState<Publish>({ state: video.publish_state, error: video.publish_error, render: { state: video.render_state, error: video.render_error } });
   const [captionsDirty, setCaptionsDirty] = useState(false);
   const onCaptionsDirty = useCallback((d: boolean) => setCaptionsDirty(d), []);
@@ -163,7 +166,8 @@ export default function ReviewActions({ video, areas, caption: scriptCaption, is
       <input className="input" placeholder="@username, up to 3" value={collaborators} onChange={(e) => setCollaborators(e.target.value)} disabled={pending} />
       <span className="mt-1 block text-xs text-muted">
         Instagram invites each account when the Reel is posted; once they accept in the app, the Reel shows on their profile too. Leave it empty for none.
-        {usual && collaborators !== usual && <> <button type="button" onClick={() => setCollaborators(usual)} disabled={pending} className="underline">Use the team&rsquo;s usual</button></>}
+        {video.uploader_instagram && <> <b>@{video.uploader_instagram}</b> is the person who sent the video: they asked to be invited.</>}
+        {usual && collaborators !== usual && <> <button type="button" onClick={() => setCollaborators(usual)} disabled={pending} className="underline">{video.uploader_instagram ? "Use the suggested accounts" : "Use the team\u2019s usual"}</button></>}
       </span>
     </label>
   );
@@ -279,8 +283,35 @@ export default function ReviewActions({ video, areas, caption: scriptCaption, is
         </div>
       )}
 
-      {video.status === "rejected" && (
+      {video.status === "rejected" && !video.removal_requested_at && (
         <button onClick={() => run(() => reopenVideo(video.id))} disabled={pending} className="btn-secondary">Move back to review</button>
+      )}
+      {video.status === "rejected" && video.removal_requested_at && (
+        <p className="card text-sm">The person who sent this video withdrew it{video.removal_requested_at ? ` on ${new Date(video.removal_requested_at).toLocaleDateString()}` : ""}. Its file was deleted and it cannot be posted.</p>
+      )}
+
+      {/* "Remove my video" (2026-12-09): only the Instagram app can delete a Reel, so the lead does that and records it here. */}
+      {video.status === "posted" && video.removal_requested_at && !video.removed_at && (
+        <div className="card border-danger/50" data-removal="requested">
+          <div className="font-semibold text-danger">The person who sent this video asked for the post to be taken down</div>
+          <p className="mt-1 text-sm">
+            Asked {new Date(video.removal_requested_at).toLocaleString()}.{video.removal_reason ? <> Their words: &ldquo;{video.removal_reason}&rdquo;</> : ""}
+          </p>
+          <p className="mt-2 text-sm text-muted">
+            This site cannot delete a post for you; only Instagram can. Open the post in the Instagram app{handle ? <> as <b>@{handle}</b></> : ""}, tap the three dots, then Delete. Then come back and record it here, and we email them that it is down.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {video.post_url && <a href={video.post_url} target="_blank" rel="noreferrer" className="btn-secondary">Open the post</a>}
+            {confirmRemoved ? (
+              <>
+                <button onClick={() => { setConfirmRemoved(false); run(() => markRemoved(video.id)); }} disabled={pending} className="btn-danger">Yes, it is deleted from Instagram</button>
+                <button onClick={() => setConfirmRemoved(false)} disabled={pending} className="btn-secondary">Not yet</button>
+              </>
+            ) : (
+              <button onClick={() => setConfirmRemoved(true)} disabled={pending} className="btn-primary">I deleted it from Instagram</button>
+            )}
+          </div>
+        </div>
       )}
 
       {video.status === "posted" && (
@@ -288,7 +319,8 @@ export default function ReviewActions({ video, areas, caption: scriptCaption, is
           {video.post_media_id
             ? <>Posted {video.posted_at ? new Date(video.posted_at).toLocaleString() : ""}{handle ? <> on <b>@{handle}</b></> : ""}.</>
             : <>Marked as posted by hand {video.posted_at ? new Date(video.posted_at).toLocaleString() : ""}.{video.post_url ? "" : " No link to the post was given."}</>}
-          {video.post_url && <> <a href={video.post_url} target="_blank" rel="noreferrer" className="text-accent underline">Open post</a></>}
+          {video.post_url && !video.removed_at && <> <a href={video.post_url} target="_blank" rel="noreferrer" className="text-accent underline">Open post</a></>}
+          {video.removed_at && <p className="mt-1 font-semibold" data-removal="done">Taken down {new Date(video.removed_at).toLocaleDateString()}{video.removal_requested_at ? " at the request of the person who sent it" : ""}.</p>}
           {video.post_media_id && video.render_meta && (video.render_meta.cues > 0 || video.render_meta.headline) && (
             <p className="mt-1">{video.render_meta.cues > 0 ? "The captions" : "The headline"}{video.render_meta.cues > 0 && video.render_meta.headline ? " and the headline" : ""} were drawn into the posted video.</p>
           )}
@@ -296,7 +328,7 @@ export default function ReviewActions({ video, areas, caption: scriptCaption, is
             <p className="mt-1">Collaborator invite sent to {video.post_collaborators.map((u) => `@${u}`).join(", ")}; the Reel appears on their profile once they accept in Instagram.</p>
           )}
           <p className="mt-1 text-muted">The source file is deleted automatically seven days after posting.</p>
-          {!video.file_purged_at && (confirmUnpost ? (
+          {!video.file_purged_at && !video.removal_requested_at && !video.removed_at && (confirmUnpost ? (
             <div className="mt-3 rounded-lg border border-line p-3">
               <p>Move it back to Ready to post? For a video marked posted by mistake. Nothing on Instagram changes{video.post_media_id ? ": the Reel stays up unless you delete it there" : ""}.</p>
               <div className="mt-2 flex gap-2">

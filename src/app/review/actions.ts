@@ -47,6 +47,9 @@ export async function markPosted(videoId: string, postUrl: string) {
 export async function reopenVideo(videoId: string) {
   await requireManager(`/review/${videoId}`);
   const supabase = await createClient();
+  // A video its uploader withdrew stays withdrawn (its file is gone, and it was their call).
+  const { data: row } = await supabase.from("videos").select("removal_requested_at").eq("id", videoId).maybeSingle();
+  if (row?.removal_requested_at) return { error: "The person who sent this video withdrew it." };
   const { error } = await supabase.from("videos")
     .update({ status: "pending", reviewed_by: null, reviewed_at: null, rejection_note: null })
     .eq("id", videoId).in("status", ["approved", "rejected"]);
@@ -65,15 +68,34 @@ export async function reopenVideo(videoId: string) {
 export async function unpostVideo(videoId: string) {
   await requireManager(`/review/${videoId}`);
   const supabase = await createClient();
-  const { data: row } = await supabase.from("videos").select("status, file_purged_at").eq("id", videoId).maybeSingle();
+  const { data: row } = await supabase.from("videos").select("status, file_purged_at, removal_requested_at, removed_at").eq("id", videoId).maybeSingle();
   if (!row) return { error: "Video not found." };
   if (row.status !== "posted") return { error: "This video is not marked posted." };
+  if (row.removal_requested_at || row.removed_at) return { error: "The person who sent this video asked for it to be taken down, so it cannot go back to Ready to post." };
   if (row.file_purged_at) return { error: "The file was deleted seven days after it was marked posted, so there is nothing left to post." };
   const { error } = await supabase.from("videos")
     .update({ status: "approved", posted_by: null, posted_at: null, post_url: null, post_media_id: null, publish_state: null, publish_error: null, publish_container_id: null, uploader_notified_status: null })
     .eq("id", videoId).eq("status", "posted");
   if (error) return { error: error.message };
   revalidatePath("/review"); revalidatePath(`/review/${videoId}`);
+  return { ok: true };
+}
+
+/**
+ * The Reel is gone from Instagram (2026-12-09): the lead deleted it in the app, usually
+ * because the person who sent the video asked ("Remove my video"). Only records it;
+ * this site cannot delete a post. The uploader is emailed on the next notification
+ * sweep when they had asked.
+ */
+export async function markRemoved(videoId: string) {
+  const v = await requireManager(`/review/${videoId}`);
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("videos")
+    .update({ removed_at: new Date().toISOString(), removed_by: v.userId })
+    .eq("id", videoId).eq("status", "posted").is("removed_at", null).select("id");
+  if (error) return { error: error.message };
+  if (!data?.length) return { error: "This video is not a posted one, or it is already recorded as taken down." };
+  revalidatePath("/review"); revalidatePath(`/review/${videoId}`); revalidatePath("/my/videos");
   return { ok: true };
 }
 
@@ -153,8 +175,9 @@ export async function postToInstagram(videoId: string, captionRaw: string, colla
   const collab = parseCollaborators(collaboratorsRaw ?? "");
   if ("error" in collab) return { error: collab.error };
   const supabase = await createClient();
-  const { data: row } = await supabase.from("videos").select("status, publish_state").eq("id", videoId).maybeSingle();
+  const { data: row } = await supabase.from("videos").select("status, publish_state, removal_requested_at").eq("id", videoId).maybeSingle();
   if (!row) return { error: "Video not found." };
+  if (row.removal_requested_at) return { error: "The person who sent this video asked for it to be removed." };
   if (row.status === "posted") return { error: "This video is already posted." };
   if (row.status === "rejected") return { error: "This video was not selected. Move it back to review first." };
   if (row.publish_state === "processing") return { error: "This video is already on its way to Instagram." };

@@ -15,6 +15,14 @@
     {
       "path": "/api/cron/captions",
       "schedule": "*/2 * * * *"
+    },
+    {
+      "path": "/api/cron/ai-review",
+      "schedule": "*/3 * * * *"
+    },
+    {
+      "path": "/api/cron/impact",
+      "schedule": "15 */6 * * *"
     }
   ]
 }

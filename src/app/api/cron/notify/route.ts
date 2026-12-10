@@ -20,6 +20,8 @@ import { areaLabel, type ImpactReport } from "@/lib/types";
  *     per due date; the due date moves with every upload (src/lib/goals.ts).
  *  7. A team whose Instagram token was rejected (2026-10-30): its leads (admins when it
  *     has none) are told once to connect again.
+ *  8. "Remove my video" (2026-12-09): the leads of the team hear that an uploader asked
+ *     for a post to be taken down; the uploader hears when a lead records it is down.
  * Paragraphs are HTML, so everything a person typed goes through escapeHtml (`esc`).
  * Each item is marked as notified only after its email is accepted by Resend, so a
  * failed send is retried on the next run. `?dry=1` returns the plan without sending.
@@ -110,10 +112,12 @@ export async function GET(request: NextRequest) {
   // 2. Outcomes for uploaders with a confirmed email.
   const { data: outcomes } = await db
     .from("videos")
-    .select("id, status, post_url, rejection_note, uploader_notified_status, area:areas(name, language), profile:profiles!videos_user_id_fkey(email, is_anonymous)")
+    .select("id, status, post_url, rejection_note, uploader_notified_status, post_collaborators, uploader_instagram, removal_requested_at, area:areas(name, language), profile:profiles!videos_user_id_fkey(email, is_anonymous)")
     .in("status", ["posted", "rejected"])
+    // only the ones not yet told about their current status, so the 200 are never used up by old rows
+    .or("uploader_notified_status.is.null,and(status.eq.posted,uploader_notified_status.neq.posted),and(status.eq.rejected,uploader_notified_status.neq.rejected)")
     .limit(200);
-  type Outcome = { id: string; status: "posted" | "rejected"; post_url: string | null; rejection_note: string | null; uploader_notified_status: string | null; area: { name: string; language: string } | null; profile: { email: string | null; is_anonymous: boolean } | null };
+  type Outcome = { id: string; status: "posted" | "rejected"; post_url: string | null; rejection_note: string | null; uploader_notified_status: string | null; post_collaborators: string[] | null; uploader_instagram: string | null; removal_requested_at: string | null; area: { name: string; language: string } | null; profile: { email: string | null; is_anonymous: boolean } | null };
   for (const v of (outcomes ?? []) as unknown as Outcome[]) {
     if (v.uploader_notified_status === v.status) continue;
     const email = v.profile?.email;
@@ -123,8 +127,14 @@ export async function GET(request: NextRequest) {
     }
     const m: Outgoing = v.status === "posted"
       ? { to: email, subject: "Your video has been shared", heading: "Your video is out in the world",
-          paragraphs: [`The ${esc(areaLabel(v.area))} team posted your video.`, ...(v.post_url && /^https?:\/\//i.test(v.post_url) ? [`<a href="${esc(v.post_url)}">See the post</a>`] : [])],
-          cta: { label: "See my videos", href: `${siteUrl}/my` } }
+          paragraphs: [
+            `The ${esc(areaLabel(v.area))} team posted your video.`,
+            ...(v.post_url && /^https?:\/\//i.test(v.post_url) ? [`<a href="${esc(v.post_url)}">See the post</a>`] : []),
+            // They asked to be a collaborator at upload, and the post went out with the invite (2026-12-09).
+            ...(v.uploader_instagram && (v.post_collaborators ?? []).includes(v.uploader_instagram) ? [`Instagram has sent <b>@${esc(v.uploader_instagram)}</b> an invitation to be a collaborator. Accept it in the Instagram app (look under notifications) and the Reel shows on your profile too.`] : []),
+            "If you ever want it taken down, ask from My videos.",
+          ],
+          cta: { label: "See my videos", href: `${siteUrl}/my/videos` } }
       : { to: email, subject: "About the video you shared", heading: "Thank you for sharing your video",
           paragraphs: [`The ${esc(areaLabel(v.area))} team decided not to post this one.`, ...(v.rejection_note ? [`Their note: ${esc(v.rejection_note)}`] : []), "You are always welcome to record another."],
           cta: { label: "Record another", href: `${siteUrl}/upload` } };
@@ -382,6 +392,78 @@ export async function GET(request: NextRequest) {
         cta: { label: "Open the Review page", href: `${siteUrl}/review#instagram` },
       }, { area_id: a.id }, async () => { sent += 1; if (sent === recipients.length) await mark(); });
     }
+  }
+
+  // 10. "Remove my video": posts an uploader asked to have taken down, to the team's leads
+  //     (admins when it has none), one email per lead per sweep.
+  const { data: removalRows } = await db
+    .from("videos")
+    .select("id, area_id, uploader_name, post_url, removal_requested_at, removal_reason, area:areas(name, language, instagram_handle)")
+    .eq("status", "posted")
+    .not("removal_requested_at", "is", null)
+    .is("removed_at", null)
+    .is("removal_notified_at", null)
+    .order("removal_requested_at");
+  type Removal = { id: string; area_id: string | null; uploader_name: string | null; post_url: string | null; removal_requested_at: string; removal_reason: string | null; area: { name: string; language: string; instagram_handle: string | null } | null };
+  const removalsByRecipient = new Map<string, Removal[]>();
+  for (const r of (removalRows ?? []) as unknown as Removal[]) {
+    let recipients: Person[] = [];
+    if (r.area_id) {
+      const { data: mgrs } = await db.from("area_managers").select("profile:profiles(id, email)").eq("area_id", r.area_id);
+      recipients = ((mgrs ?? []) as unknown as { profile: Person | null }[]).map((m) => m.profile).filter((p): p is Person => !!p?.email);
+    }
+    if (recipients.length === 0) recipients = admins;
+    for (const p of recipients) removalsByRecipient.set(p.email!, [...(removalsByRecipient.get(p.email!) ?? []), r]);
+  }
+  for (const [to, list] of removalsByRecipient) {
+    const lines = list.map((r) => {
+      const handle = (r.area?.instagram_handle ?? "").replace(/^@/, "");
+      const post = r.post_url && /^https?:\/\//i.test(r.post_url) ? ` <a href="${esc(r.post_url)}">the post</a>` : " the post";
+      return `<b>${esc(r.uploader_name ?? "Someone")}</b> asked for${post}${handle ? ` on @${esc(handle)}` : ""} (${esc(areaLabel(r.area))}) to be taken down${r.removal_reason ? `: “${esc(r.removal_reason)}”` : "."} <a href="${siteUrl}/review/${r.id}">Record it here</a>`;
+    });
+    await deliver(
+      "removal_request",
+      {
+        to,
+        subject: list.length === 1 ? "Someone asked for their video to be taken down" : `${list.length} people asked for their videos to be taken down`,
+        heading: list.length === 1 ? "A post needs taking down" : `${list.length} posts need taking down`,
+        paragraphs: [
+          lines.join("<br><br>"),
+          "Only the Instagram app can delete a post: open it there logged in to the team&rsquo;s account, tap the three dots, then Delete. Then record it on the video&rsquo;s review page, and we tell the person it is down.",
+          "They gave us permission to share the video and may take it back at any time, so please do this soon.",
+        ],
+        cta: { label: "Open the review queue", href: `${siteUrl}/review?status=posted` },
+      },
+      { video_id: list.length === 1 ? list[0].id : undefined, area_id: list.length === 1 ? list[0].area_id : undefined },
+      async () => { await db.from("videos").update({ removal_notified_at: new Date().toISOString() }).in("id", list.map((r) => r.id)); },
+    );
+  }
+  if (!dry && removalRows?.length && removalsByRecipient.size === 0) await db.from("videos").update({ removal_notified_at: new Date().toISOString() }).in("id", (removalRows as unknown as Removal[]).map((r) => r.id));
+
+  // 11. ... and the uploader, once a lead has recorded that the post is gone.
+  const { data: goneRows } = await db
+    .from("videos")
+    .select("id, area_id, area:areas(name, language, instagram_handle), profile:profiles!videos_user_id_fkey(email, is_anonymous)")
+    .eq("status", "posted")
+    .not("removal_requested_at", "is", null)
+    .not("removed_at", "is", null)
+    .is("removal_done_notified_at", null)
+    .limit(200);
+  type Gone = { id: string; area_id: string | null; area: { name: string; language: string; instagram_handle: string | null } | null; profile: { email: string | null; is_anonymous: boolean } | null };
+  for (const g of (goneRows ?? []) as unknown as Gone[]) {
+    const mark = async () => { await db.from("videos").update({ removal_done_notified_at: new Date().toISOString() }).eq("id", g.id); };
+    const email = g.profile?.email;
+    if (!email || g.profile?.is_anonymous) { if (!dry) await mark(); continue; }
+    const handle = (g.area?.instagram_handle ?? "").replace(/^@/, "");
+    await deliver("removal_done", {
+      to: email, subject: "Your video has been taken down", heading: "Your video has been taken down",
+      paragraphs: [
+        `The ${esc(areaLabel(g.area))} team deleted the post${handle ? ` from @${esc(handle)}` : ""}, as you asked.`,
+        "Copies that other people saved or shared before then are beyond our reach. Thank you for having shared it.",
+      ],
+      cta: { label: "See my videos", href: `${siteUrl}/my/videos` },
+      footer: FOOTER_UPLOADER,
+    }, { video_id: g.id, area_id: g.area_id }, mark);
   }
 
   return NextResponse.json({ ok: failures.length === 0, dry, planned: plan.length, plan, failures });

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Turnstile, { TURNSTILE_SITE_KEY } from "@/components/Turnstile";
 import VideoRecorder, { type Capture } from "@/components/VideoRecorder";
 import { areaForLanguage, normalizeLanguage } from "@/lib/languages";
+import { cleanInstagramHandle, RELEASE_AGREE, RELEASE_POINTS, RELEASE_TITLE, RELEASE_VERSION } from "@/lib/release";
 import { CONSENT, CTAS, HOOKS, TEMPLATES, fillTemplate } from "@/lib/script";
 import { createClient } from "@/lib/supabase/client";
 import { areaLabel, type Area, type AreaSummary, type Script } from "@/lib/types";
@@ -16,11 +17,14 @@ import { thumbnailFromFile } from "@/lib/video-thumb";
 type Step = "welcome" | "consent" | "hook" | "body" | "cta" | "language" | "record" | "review" | "done";
 const ORDER: Step[] = ["welcome", "consent", "hook", "body", "cta", "language", "record", "review", "done"];
 
-type Props = { areas: Area[]; myTeams: AreaSummary[]; signedIn: boolean };
+/** `released`: this person (or this browser's anonymous session) already agreed to the current release. `myInstagram`: the handle they gave before. */
+type Props = { areas: Area[]; myTeams: AreaSummary[]; signedIn: boolean; released: boolean; myInstagram: string | null };
 
 /**
- * The guided quick-upload flow: consent, a three-step script builder (hook, body,
- * call to action), language (and, for members, their team), record or choose a file,
+ * The guided quick-upload flow: consent (two things to understand, then, once per
+ * person, the release: src/lib/release.ts), a three-step script builder (hook, body,
+ * call to action), language (and, for members, their team; and whether to invite their
+ * own Instagram account as a collaborator on the post), record or choose a file,
  * upload. Anonymous: a Supabase anonymous session is created on submit; the uploader
  * can attach an email afterward to keep the video in an account.
  *
@@ -38,20 +42,28 @@ export default function UploadFlow(props: Props) {
   return <Flow key={fresh ? "fresh" : draft ? "draft" : "new"} {...props} draft={draft} onStartFresh={() => { clearDraft(); setFresh(true); }} />;
 }
 
-/** Where a restored draft lands. A recording cannot be restored, so those steps go back to the language step. */
-function stepFromDraft(d: Draft | null): Step {
+/**
+ * Where a restored draft lands. A recording cannot be restored, so those steps go back to
+ * the language step; and a draft from before the release was asked goes back to it.
+ */
+function stepFromDraft(d: Draft | null, needsRelease: boolean): Step {
   if (!d) return "welcome";
   const s = d.step as Step;
+  if (needsRelease && !d.releaseAgreed && s !== "welcome") return "consent";
   if (s === "record" || s === "review") return "language";
   return ORDER.includes(s) && s !== "done" ? s : "welcome";
 }
 
-function Flow({ areas, myTeams, signedIn, draft, onStartFresh }: Props & { draft: Draft | null; onStartFresh: () => void }) {
+function Flow({ areas, myTeams, signedIn, released, myInstagram, draft, onStartFresh }: Props & { draft: Draft | null; onStartFresh: () => void }) {
   const supabase = useMemo(() => createClient(), []);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const [step, setStep] = useState<Step>(() => stepFromDraft(draft));
-  const [consentIdx, setConsentIdx] = useState(draft?.consentIdx ?? 0);
+  // The release is one more "before you start" screen, shown until this person has agreed once.
+  const needsRelease = !released;
+  const consentScreens = CONSENT.length + (needsRelease ? 1 : 0);
+  const [agreed, setAgreed] = useState(!!draft?.releaseAgreed);
+  const [step, setStep] = useState<Step>(() => stepFromDraft(draft, needsRelease));
+  const [consentIdx, setConsentIdx] = useState(() => (draft && needsRelease && !draft.releaseAgreed && draft.step !== "welcome" && draft.step !== "consent" ? CONSENT.length : Math.min(draft?.consentIdx ?? 0, consentScreens - 1)));
   const [hook, setHook] = useState<string | null>(draft?.hook ?? null);
   const [hookCustom, setHookCustom] = useState(draft?.hookCustom ?? "");
   const [tplKey, setTplKey] = useState<string | null>(draft?.tplKey ?? null);
@@ -60,7 +72,7 @@ function Flow({ areas, myTeams, signedIn, draft, onStartFresh }: Props & { draft
   const [cta, setCta] = useState<string | null>(draft?.cta ?? null);
   const [ctaCustom, setCtaCustom] = useState(draft?.ctaCustom ?? "");
   // "Picked up where you left off" shows on the restored step until the person moves on.
-  const [restoredNote, setRestoredNote] = useState(!!draft && stepFromDraft(draft) !== "welcome");
+  const [restoredNote, setRestoredNote] = useState(!!draft && stepFromDraft(draft, needsRelease) !== "welcome");
   // Where the video goes: "team:<id>" (a member's own team, the default for members,
   // per Travis 2026-09-17), "lang:<Language>" (English, or a language some team
   // covers), or "other" with a typed language. Free text was a datalist until
@@ -88,6 +100,12 @@ function Flow({ areas, myTeams, signedIn, draft, onStartFresh }: Props & { draft
   ];
   const languageReady = language.length >= 2;
   const [name, setName] = useState(draft?.name ?? "");
+  // "Collaborate with my personal account" (2026-12-09, Travis): Instagram invites that
+  // account when the Reel is posted. Ticked from the start for someone who said yes before.
+  const [collab, setCollab] = useState(draft?.collab ?? !!myInstagram);
+  const [instagram, setInstagram] = useState(draft?.instagram ?? (myInstagram ? `@${myInstagram}` : ""));
+  const handle = collab ? cleanInstagramHandle(instagram) : null;
+  const collabReady = !collab || !!handle;
   const [capture, setCapture] = useState<Capture | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
@@ -113,9 +131,9 @@ function Flow({ areas, myTeams, signedIn, draft, onStartFresh }: Props & { draft
   // writes happen only on the client, after hydration (this is an effect).
   useEffect(() => {
     if (step === "done") { clearDraft(); return; }
-    const d = { step, consentIdx, hook, hookCustom, tplKey, blanks, bodyCustom, cta, ctaCustom, dest, otherLanguage, name };
+    const d = { step, consentIdx, hook, hookCustom, tplKey, blanks, bodyCustom, cta, ctaCustom, dest, otherLanguage, name, releaseAgreed: agreed, collab, instagram };
     if (draftHasContent(d)) saveDraft(d);
-  }, [step, consentIdx, hook, hookCustom, tplKey, blanks, bodyCustom, cta, ctaCustom, dest, otherLanguage, name]);
+  }, [step, consentIdx, hook, hookCustom, tplKey, blanks, bodyCustom, cta, ctaCustom, dest, otherLanguage, name, agreed, collab, instagram]);
   // No pull-to-refresh on this page (Android Chrome, iOS 16+): a pull at the top of a
   // form reloaded the page for some people at the 2026-09-19 event.
   useEffect(() => {
@@ -168,7 +186,13 @@ function Flow({ areas, myTeams, signedIn, draft, onStartFresh }: Props & { draft
         thumbnail: capture.thumbnail || null,
         durationSeconds: capture.durationSeconds || null,
         captureMeta: capture.meta ?? null,
+        uploaderInstagram: handle,
+        releaseVersion: released || agreed ? RELEASE_VERSION : null,
       }, setProgress);
+      // Remember the release and the handle on the person's own profile, so the next upload
+      // does not ask again. A courtesy: the video already carries both.
+      const remember = { ...(needsRelease && agreed ? { release_version: RELEASE_VERSION } : {}), ...(handle && handle !== myInstagram ? { instagram_handle: handle } : {}) };
+      if (Object.keys(remember).length) await supabase.from("profiles").update(remember).eq("id", session.user.id).then(() => {}, () => {});
       setUploading(false);
       go("done");
     } catch (e) {
@@ -196,7 +220,7 @@ function Flow({ areas, myTeams, signedIn, draft, onStartFresh }: Props & { draft
 
       {showProgress && (
         <div className="mb-5 flex items-center gap-3">
-          <button onClick={step === "consent" && consentIdx > 0 ? () => setConsentIdx((i) => i - 1) : back} aria-label="Back" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-xl">‹</button>
+          <button onClick={step === "consent" && consentIdx > 0 ? () => { setError(""); setConsentIdx((i) => i - 1); } : back} aria-label="Back" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-xl">‹</button>
           <div className="flex flex-1 gap-1.5">
             {ORDER.slice(1, 7).map((s, i) => <span key={s} className={`h-1 flex-1 rounded-full ${i <= stepIdx - 1 ? "bg-amber-400" : "bg-white/15"}`} />)}
           </div>
@@ -219,13 +243,33 @@ function Flow({ areas, myTeams, signedIn, draft, onStartFresh }: Props & { draft
         </div>
       )}
 
-      {step === "consent" && (
+      {step === "consent" && consentIdx < CONSENT.length && (
         <div className="flex flex-1 flex-col">
           <div className="flex flex-1 flex-col items-center justify-center text-center">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Before you start · {consentIdx + 1} of {CONSENT.length}</p>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Before you start · {consentIdx + 1} of {consentScreens}</p>
             <p className="mt-5 text-2xl font-semibold leading-snug">{CONSENT[consentIdx]}</p>
           </div>
-          <button onClick={() => (consentIdx < CONSENT.length - 1 ? setConsentIdx((i) => i + 1) : go("hook"))} className="btn-primary py-3.5 text-base">I understand</button>
+          <button onClick={() => (consentIdx < consentScreens - 1 ? setConsentIdx((i) => i + 1) : go("hook"))} className="btn-primary py-3.5 text-base">I understand</button>
+        </div>
+      )}
+
+      {/* The release (2026-12-09): asked once per person, a real tick, the wording in src/lib/release.ts and on /terms. */}
+      {step === "consent" && consentIdx >= CONSENT.length && (
+        <div className="flex flex-1 flex-col" data-release>
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Before you start · {consentScreens} of {consentScreens}</p>
+          <h2 className="mt-3 text-2xl font-bold">{RELEASE_TITLE}</h2>
+          <p className="mt-1 text-sm text-neutral-400">We ask this once.</p>
+          <ul className="mt-4 flex list-disc flex-col gap-2 pl-5 text-[15px] leading-snug text-neutral-200">
+            {RELEASE_POINTS.map((p) => <li key={p}>{p}</li>)}
+          </ul>
+          <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-white/20 p-3">
+            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-amber-400" />
+            <span className="text-sm font-semibold">{RELEASE_AGREE}</span>
+          </label>
+          <p className="mt-3 text-xs text-neutral-500">The same words are in our <Link href="/terms" target="_blank" className="underline">terms</Link>.</p>
+          <div className="mt-auto pt-6">
+            <button onClick={() => go("hook")} disabled={!agreed} className="btn-primary w-full py-3.5 text-base">Continue</button>
+          </div>
         </div>
       )}
 
@@ -300,9 +344,24 @@ function Flow({ areas, myTeams, signedIn, draft, onStartFresh }: Props & { draft
             <span className="mb-1 block text-xs text-neutral-400">Your first name (optional)</span>
             <input className="input border-white/15 bg-white/5 text-white" value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" />
           </label>
+          <label className="mt-5 flex cursor-pointer items-start gap-3" data-collab>
+            <input type="checkbox" checked={collab} onChange={(e) => setCollab(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-amber-400" />
+            <span className="text-sm">
+              Would you like us to collaborate with your personal account when we post this?
+              <span className="mt-0.5 block text-xs text-neutral-400">Instagram sends your account an invite when the video is posted. Accept it and the Reel shows on your profile too.</span>
+            </span>
+          </label>
+          {collab && (
+            <label className="mt-3 block">
+              <span className="mb-1 block text-xs text-neutral-400">Your Instagram handle</span>
+              <input className="input border-white/15 bg-white/5 text-white" value={instagram} onChange={(e) => setInstagram(e.target.value)} placeholder="@yourname" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+              {instagram.trim() && !handle && <span className="mt-1 block text-xs text-red-400">That doesn&apos;t look like an Instagram username: letters, numbers, periods and underscores.</span>}
+            </label>
+          )}
           <div className="mt-6 flex flex-col gap-2">
-            <button onClick={() => go("record")} disabled={!languageReady} className="btn-primary py-3.5 text-base">Record now</button>
-            <button onClick={() => fileRef.current?.click()} disabled={!languageReady} className="btn border border-white/20 py-3 text-white">Upload a video I already have</button>
+            <button onClick={() => go("record")} disabled={!languageReady || !collabReady} className="btn-primary py-3.5 text-base">Record now</button>
+            <button onClick={() => fileRef.current?.click()} disabled={!languageReady || !collabReady} className="btn border border-white/20 py-3 text-white">Upload a video I already have</button>
+            {collab && !handle && !instagram.trim() && <p className="text-center text-xs text-neutral-400">Add your Instagram handle, or untick the box.</p>}
           </div>
           {error && <p className="mt-3 text-center text-sm text-red-400">{error}</p>}
         </StepShell>
@@ -356,7 +415,7 @@ function Flow({ areas, myTeams, signedIn, draft, onStartFresh }: Props & { draft
         <div className="flex flex-1 flex-col items-center justify-center text-center">
           <div className="flex h-16 w-16 items-center justify-center rounded-full bg-amber-400/15 text-3xl">✓</div>
           <h2 className="mt-5 text-2xl font-bold">Thank you</h2>
-          <p className="mt-2 max-w-xs text-neutral-400">Your video is with the review team. If they share it, it will go out on the team&apos;s social accounts.</p>
+          <p className="mt-2 max-w-xs text-neutral-400">Your video is with the review team. If they share it, it will go out on the team&apos;s social accounts{handle ? <>, and Instagram will invite <b className="text-neutral-200">@{handle}</b> to show it too</> : ""}.</p>
           {emailState === "sent" ? (
             <p className="mt-8 rounded-xl bg-white/5 p-4 text-sm">Check your email for a link that attaches this video to your account. If you sign in another way instead, My videos will ask whether this video is yours.</p>
           ) : (

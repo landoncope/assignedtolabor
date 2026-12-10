@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getViewer } from "@/lib/auth";
+import { RELEASE_VERSION } from "@/lib/release";
 import { createClient } from "@/lib/supabase/server";
 import type { Area, AreaSummary } from "@/lib/types";
 import UploadFlow from "./UploadFlow";
@@ -26,5 +27,8 @@ export default async function UploadPage() {
     }
     for (const a of areas) if (viewer.managedAreaIds.includes(a.id) && !seen.has(a.id)) { seen.add(a.id); myTeams.push(a); }
   }
-  return <UploadFlow areas={areas} myTeams={myTeams} signedIn={!!viewer && !viewer.isAnonymous} />;
+  // Asked once (2026-12-09): the release, and the person's own Instagram handle. An anonymous
+  // session has a profile too, so the same browser is not asked twice.
+  const released = viewer?.profile.release_version === RELEASE_VERSION;
+  return <UploadFlow areas={areas} myTeams={myTeams} signedIn={!!viewer && !viewer.isAnonymous} released={released} myInstagram={viewer?.profile.instagram_handle ?? null} />;
 }

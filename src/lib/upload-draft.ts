@@ -24,6 +24,10 @@ export type Draft = {
   dest: string;
   otherLanguage: string;
   name: string;
+  /** Added 2026-12-09; absent in older drafts. */
+  releaseAgreed?: boolean;
+  collab?: boolean;
+  instagram?: string;
 };
 
 const KEY = "atl-upload-draft";

@@ -13,6 +13,13 @@ export type Profile = {
   upload_goal: UploadGoal | null;
   upload_goal_set_at: string | null;
   goal_reminded_for: string | null;
+  /** Their own Instagram username, remembered for "collaborate with my account" at upload (2026-12-09). */
+  instagram_handle: string | null;
+  /** The release they agreed to (src/lib/release.ts) and when; null = not asked yet. */
+  release_version: string | null;
+  release_accepted_at: string | null;
+  /** An email when a lead @s them on the team board. */
+  mention_emails: boolean;
   created_at: string;
 };
 
@@ -102,8 +109,28 @@ export type Video = {
   render_attempts: number;
   render_started_at: string | null;
   render_meta: RenderMeta | null;
+  /** The uploader's own Instagram username, when they asked to be a collaborator on the post (2026-12-09). */
+  uploader_instagram: string | null;
+  /** The release that covers this upload (src/lib/release.ts); null for uploads made before it was asked. */
+  release_version: string | null;
+  release_accepted_at: string | null;
+  /** "Remove my video" (2026-12-09): asked by the uploader; `removed_at` = withdrawn, or a lead recorded the post is gone. */
+  removal_requested_at: string | null;
+  removal_reason: string | null;
+  removal_notified_at: string | null;
+  removed_at: string | null;
+  removed_by: string | null;
+  /** The AI lead's recommendation (src/lib/ai-review.ts); it decides nothing. */
+  ai_review: AiReview | null;
+  ai_review_state: "done" | "failed" | "skipped" | null;
+  ai_review_error: string | null;
+  ai_reviewed_at: string | null;
   created_at: string;
 };
+export type AiVerdict = "post" | "person" | "no";
+export type AiCheck = "ok" | "concern" | "unknown";
+/** What the AI lead said about one video. `saw` = how many frames of the picture it was shown. */
+export type AiReview = { verdict: AiVerdict; reason: string; concerns: string[]; checks: Record<string, AiCheck>; model: string; saw: number; criteria: string };
 export type PublishState = "queued" | "processing" | "published" | "failed";
 export type RenderState = "queued" | "rendering" | "done" | "failed" | "skipped";
 export type RenderMeta = { cues: number; headline: boolean; width: number; height: number; seconds: number | null; bytes: number; encodeMs: number; videoCopied: boolean; loudness: { input: number | null; target: number } | null; font: string; note?: string };
@@ -139,6 +166,8 @@ export type TeamApplication = {
 };
 /** A team's running totals as of a day (team_impact_reports); typed in by its leads or an admin for now. */
 export type ImpactReport = { id: string; area_id: string; as_of: string; requests: number | null; referrals: number | null; baptisms: number | null; source: string; created_at: string };
+/** A message on a team's board (team_posts). `mentions` are the user ids a lead @-ed. */
+export type TeamPost = { id: string; area_id: string; author_id: string | null; author_name: string; author_is_lead: boolean; body: string; mentions: string[]; pinned: boolean; created_at: string };
 /** A short story for the team about someone the channel reached (team_stories). */
 export type TeamStory = { id: string; area_id: string; title: string; body: string; happened_on: string | null; created_at: string };
 
