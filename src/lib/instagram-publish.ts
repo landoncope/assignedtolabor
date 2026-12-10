@@ -170,6 +170,10 @@ async function startPublishLocked(db: Db, v: VideoRow): Promise<PublishOutcome> 
   // Only a post still queued on the fresh row goes ahead: a render that failed a moment
   // ago has already failed the post, and starting now would queue the render again.
   if (v.publish_state !== "queued") return current(v);
+  // Only a video a reviewer approved is ever sent (2026-12-09). The database guards stop a
+  // browser session queueing its own row (20261209100000_guard_video_insert.sql); this
+  // is the second lock on the same door.
+  if (v.status !== "approved") return fail(db, v.id, "This video has not been approved, so it was not posted.");
   if (!v.area_id) return fail(db, v.id, "This video has no team, so there is no Instagram account to post to.");
   const acct = await loadAccount(db, v.area_id);
   if (!acct) return fail(db, v.id, "This team has no Instagram account connected.");
