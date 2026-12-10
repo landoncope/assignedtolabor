@@ -1456,6 +1456,16 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     `site_settings` (admins only) under `impact_sheet`. If they would rather share the
     response sheets themselves, that needs a Google service account (an identity to
     create, with Landon's yes) and a look at their columns; nothing of that is built.
+    A fill-in template for them was made 2026-12-10 at Landon's request (an .xlsx to
+    upload and "Save as Google Sheets"; not kept in the repo, it went to Landon's
+    Downloads as "Assigned To Labor - channel totals (template).xlsx"): a Totals tab
+    with the four headings the reader looks for, the five channels that have a form
+    and five spare rows, numbers left empty on purpose (an example with numbers would
+    reach the dashboards), a legend in column F, which the reader ignores, and a "How
+    to use" tab (what each column means, a made-up example, sharing by link, optional
+    IMPORTRANGE formulas as text, the names the Channel column understands). A
+    filled-in copy, exported as Google would, went through the real reader in a dry
+    run: six channels matched, "1,128" read as 1128, empty cells left alone.
   - **Minors: scoped, NOT built.** The design Travis and Landon landed on: the form asks
     age and a parent's email, the parent signs a short release from an email link, the
     video waits until it is signed, and under 13 only if the parent uploads it. What it
