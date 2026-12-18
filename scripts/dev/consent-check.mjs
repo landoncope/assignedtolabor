@@ -192,6 +192,33 @@ try {
   await ap.getByRole("button", { name: "Get started" }).click();
   check("the adult's next upload asks neither the birth date nor the release: two screens", (await body(ap)).includes("1 of 2"));
 
+  /* ───── an anonymous session: asked at every upload, declared just before the file goes up ───── */
+  // What most uploaders are. A script must not pass the captcha that starts such a session, so (as the
+  // lead application's check does) a throwaway account signs in here and is then flagged anonymous in
+  // the database, which is what the server and the database see after a real visitor passes it.
+  const anon = await person("anon");
+  const np = await signIn(browser, anon.email, "/upload", PHONE);
+  execFileSync("psql", [env.SUPABASE_DB_URL, "-X", "-q", "-c", `update auth.users set is_anonymous = true where id = '${anon.id}'; update public.profiles set is_anonymous = true where id = '${anon.id}';`]);
+  await np.goto(`${base}/upload`);
+  await np.getByRole("button", { name: "Get started" }).click();
+  const seenAnon = await passBeforeYouStart(np, { born: ADULT });
+  check("an anonymous session is asked its birth date and shown the release", seenAnon.includes("age") && seenAnon.includes("release"), seenAnon.join(","));
+  await sendFile(np, clip, "Ann");
+  const vn = await newest(anon.id);
+  await quiet(vn.id);
+  created.videos.push(vn.id);
+  check("its upload goes in, as an adult's, with the declaration's time on it", vn.minor === false && vn.parent_consent === null && !!vn.age_declared_at && vn.status === "pending", JSON.stringify({ minor: vn.minor, pc: vn.parent_consent, ad: vn.age_declared_at }));
+  await np.goto(`${base}/upload`);
+  await np.getByRole("button", { name: "Get started" }).click();
+  const seenAnon2 = await passBeforeYouStart(np, { born: TEEN });
+  check("the same phone is asked again for the next video, and a 16-year-old is told about the parent", seenAnon2.includes("age") && seenAnon2.includes("minor"), seenAnon2.join(","));
+  await sendFile(np, clip, "Tia");
+  const vn2 = await until(async () => { const v = ((await db.from("videos").select("*").eq("user_id", anon.id).order("created_at", { ascending: false }).limit(1)).data ?? [])[0]; return v && v.id !== vn.id ? v : null; });
+  created.videos.push(vn2.id);
+  check("and that video waits for a parent, with the parent step on the thank-you screen", vn2.minor === true && vn2.parent_consent === "needed" && (await np.locator("[data-parent-ask]").count()) === 1, JSON.stringify({ minor: vn2.minor, pc: vn2.parent_consent }));
+  check("the adult's earlier video from that phone is unchanged", (await db.from("videos").select("minor").eq("id", vn.id).single()).data.minor === false);
+  await np.context().close();
+
   /* ───── under 13, signed in: the stop holds on the server too ───── */
   const kp = await signIn(browser, kid.email, "/upload", PHONE);
   await kp.getByRole("button", { name: "Get started" }).click();
