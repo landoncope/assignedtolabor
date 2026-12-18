@@ -10,8 +10,11 @@
 // members and a "Klingon" test team; everything is deleted at the end. People who get
 // email have Resend's test inbox as their address, since the board's mention email is
 // really sent; the rows a production sweep could act on are marked as already handled.
-// The sheet is a small CSV server this script runs on port 3995, kept under its own
+// The sheet is a small CSV server this script runs on port 3995 (SHEET_PORT in the
+// environment moves it; build with the same IMPACT_SHEET_TEST_HOST), kept under its own
 // settings key, so the real sheet link in the live database is never touched.
+// Since 2026-12-18 the flow asks a birth date before the release: an adult's here; the
+// rules for minors have their own check (consent-check.mjs).
 import { createClient } from "@supabase/supabase-js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -19,6 +22,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { answerAge } from "./lib/upload-start.mjs";
 
 const base = process.argv[2] ?? "http://localhost:3001";
 const tmp = mkdtempSync(join(tmpdir(), "december-check-"));
@@ -30,7 +34,7 @@ const RELEASE = /RELEASE_VERSION = "(\d{4}-\d{2}-\d{2})"/.exec(readFileSync("src
 const ts = Date.now();
 const PERSON_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
 const PHONE = { viewport: { width: 390, height: 844 } };
-const SHEET_PORT = 3995;
+const SHEET_PORT = Number(process.env.SHEET_PORT ?? 3995);
 let passed = 0, failed = 0;
 const check = (name, ok, detail = "") => { if (ok) passed++; else failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? ` · ${detail}` : ""}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -91,13 +95,14 @@ try {
   /* ───── the upload flow: the release, once, and "collaborate with my account" ───── */
   const mp = await signIn(browser, member.email, "/upload", PHONE);
   await mp.getByRole("button", { name: "Get started" }).click();
-  check("the consent screens now count three", (await mp.textContent("body")).includes("1 of 3"));
+  check("the consent screens count four: two to understand, the birth date, the release", (await mp.textContent("body")).includes("1 of 4"));
   await mp.getByRole("button", { name: "I understand" }).click();
   await mp.getByRole("button", { name: "I understand" }).click();
+  await answerAge(mp);
   const release = mp.locator("[data-release]");
   await release.waitFor({ timeout: 10_000 });
   const releaseText = await release.textContent();
-  check("the third is the release: words, voice, image and likeness, and the way to take a post down", /your words, your voice, your image and your likeness/.test(releaseText) && /taken down at any time from My videos/.test(releaseText) && releaseText.includes("We ask this once"));
+  check("the last is the release: words, voice, image and likeness, and the way to take a post down", /your words, your voice, your image and your likeness/.test(releaseText) && /taken down at any time from My videos/.test(releaseText) && releaseText.includes("We ask this once"));
   check("it cannot be passed without the tick", await release.getByRole("button", { name: "Continue" }).isDisabled());
   await mp.screenshot({ path: join(shots, "upload-release.png") });
   await release.getByRole("checkbox").check();
@@ -126,7 +131,7 @@ try {
   check("and the person's profile remembers both", prof?.release_version === RELEASE && prof.instagram_handle === "dec.member_1" && !!prof.release_accepted_at, JSON.stringify(prof));
   await mp.goto(`${base}/upload`);
   await mp.getByRole("button", { name: "Get started" }).click();
-  check("the next upload is not asked again: two screens", (await mp.textContent("body")).includes("1 of 2"));
+  check("the next upload asks neither the birth date nor the release again: two screens", (await mp.textContent("body")).includes("1 of 2"));
   await mp.getByRole("button", { name: "I understand" }).click();
   await mp.getByRole("button", { name: "I understand" }).click();
   await mp.getByRole("button", { name: /Skip the script/ }).click();

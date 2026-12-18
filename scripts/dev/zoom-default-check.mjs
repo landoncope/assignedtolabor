@@ -2,6 +2,7 @@
 // reports which zoom button starts pressed (expected: 1× on desktop, 1.5× on a phone).
 // Needs no sign-in. Usage: node scripts/dev/zoom-default-check.mjs <base url> [fake-cam.y4m]
 import { chromium, devices } from "playwright-core";
+import { startUpload } from "./lib/upload-start.mjs";
 const [base = "http://127.0.0.1:3001", camFile] = process.argv.slice(2);
 const browser = await chromium.launch({
   channel: "chrome", headless: true,
@@ -11,9 +12,7 @@ async function pressedZoom(options) {
   const context = await browser.newContext({ ...options, permissions: ["camera", "microphone"] });
   const page = await context.newPage();
   await page.goto(`${base}/upload`, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: "Get started" }).click();
-  await page.getByRole("button", { name: "I understand" }).click();
-  await page.getByRole("button", { name: "I understand" }).click();
+  await startUpload(page);
   await page.getByRole("button", { name: "Skip the script, I know what I'll say" }).click();
   await page.getByRole("button", { name: "Record now" }).click();
   await page.waitForFunction(() => { const v = document.querySelector("video"); return v && v.videoWidth > 0; }, null, { timeout: 20000 });

@@ -11,9 +11,19 @@ import { createClient } from "@/lib/supabase/server";
 
 /** Reviewer actions. RLS enforces area membership; these just shape the write. */
 
+/**
+ * A video from someone of 13 to 17 waits for a parent's signed permission (2026-12-18):
+ * nobody approves or posts it before. The database refuses too, for every caller
+ * (guard_minor_video); this says why in plain words first.
+ */
+const WAITING_FOR_PARENT = "This video is from someone under 18 and is waiting for a parent's permission. It cannot be approved or posted until a parent agrees.";
+const held = (row: { minor?: boolean | null; parent_consent?: string | null } | null) => !!row?.minor && row.parent_consent !== "signed";
+
 export async function approveVideo(videoId: string) {
   const v = await requireManager(`/review/${videoId}`);
   const supabase = await createClient();
+  const { data: row } = await supabase.from("videos").select("minor, parent_consent").eq("id", videoId).maybeSingle();
+  if (held(row)) return { error: WAITING_FOR_PARENT };
   const { error } = await supabase.from("videos")
     .update({ status: "approved", reviewed_by: v.userId, reviewed_at: new Date().toISOString(), rejection_note: null })
     .eq("id", videoId).eq("status", "pending");
@@ -36,6 +46,8 @@ export async function rejectVideo(videoId: string, note: string) {
 export async function markPosted(videoId: string, postUrl: string) {
   const v = await requireManager(`/review/${videoId}`);
   const supabase = await createClient();
+  const { data: row } = await supabase.from("videos").select("minor, parent_consent").eq("id", videoId).maybeSingle();
+  if (held(row)) return { error: WAITING_FOR_PARENT };
   const { error } = await supabase.from("videos")
     .update({ status: "posted", posted_by: v.userId, posted_at: new Date().toISOString(), post_url: postUrl.trim() || null })
     .eq("id", videoId).eq("status", "approved");
@@ -48,7 +60,9 @@ export async function reopenVideo(videoId: string) {
   await requireManager(`/review/${videoId}`);
   const supabase = await createClient();
   // A video its uploader withdrew stays withdrawn (its file is gone, and it was their call).
-  const { data: row } = await supabase.from("videos").select("removal_requested_at").eq("id", videoId).maybeSingle();
+  const { data: row } = await supabase.from("videos").select("removal_requested_at, minor, parent_consent").eq("id", videoId).maybeSingle();
+  // So does one a parent said no to, or nobody answered for (2026-12-18).
+  if (row?.minor && (row.parent_consent === "declined" || row.parent_consent === "expired")) return { error: "A parent's permission was not given for this video, so it cannot go back to review. Its file has been deleted." };
   if (row?.removal_requested_at) return { error: "The person who sent this video withdrew it." };
   const { error } = await supabase.from("videos")
     .update({ status: "pending", reviewed_by: null, reviewed_at: null, rejection_note: null })
@@ -175,8 +189,9 @@ export async function postToInstagram(videoId: string, captionRaw: string, colla
   const collab = parseCollaborators(collaboratorsRaw ?? "");
   if ("error" in collab) return { error: collab.error };
   const supabase = await createClient();
-  const { data: row } = await supabase.from("videos").select("status, publish_state, removal_requested_at").eq("id", videoId).maybeSingle();
+  const { data: row } = await supabase.from("videos").select("status, publish_state, removal_requested_at, minor, parent_consent").eq("id", videoId).maybeSingle();
   if (!row) return { error: "Video not found." };
+  if (held(row)) return { error: WAITING_FOR_PARENT };
   if (row.removal_requested_at) return { error: "The person who sent this video asked for it to be removed." };
   if (row.status === "posted") return { error: "This video is already posted." };
   if (row.status === "rejected") return { error: "This video was not selected. Move it back to review first." };

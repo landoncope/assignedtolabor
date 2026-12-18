@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { escapeHtml as esc, sendEmail, siteUrl, type Outgoing } from "@/lib/email";
 import { daysAgo, formatDay, goalStatus, reminderDue } from "@/lib/goals";
 import { IMPACT_COLS, impactSentence } from "@/lib/impact";
+import { sweepConsent } from "@/lib/parent-consent-sweep";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { areaLabel, type ImpactReport } from "@/lib/types";
 
@@ -22,7 +23,12 @@ import { areaLabel, type ImpactReport } from "@/lib/types";
  *     has none) are told once to connect again.
  *  8. "Remove my video" (2026-12-09): the leads of the team hear that an uploader asked
  *     for a post to be taken down; the uploader hears when a lead records it is down.
- *  9. Invite links (2026-12-18): the leads of a team hear who joined through its link,
+ *  9. A parent's permission for a minor's video (2026-12-18, src/lib/parent-consent-sweep.ts):
+ *     one reminder to the parent after three days, the video withdrawn after fourteen
+ *     with no answer, and the uploader told what happened. A video waiting for a parent
+ *     is not in the leads' new-video email (1.) until the parent has signed.
+ *     `?only=<video ids>` runs just this part, for those videos (tests on a local build).
+ * 10. Invite links (2026-12-18): the leads of a team hear who joined through its link,
  *     at most one email per lead per DIGEST_MIN_MINUTES.
  * Paragraphs are HTML, so everything a person typed goes through escapeHtml (`esc`).
  * Each item is marked as notified only after its email is accepted by Resend, so a
@@ -42,20 +48,29 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const dry = request.nextUrl.searchParams.get("dry") === "1";
+  const onlyParam = request.nextUrl.searchParams.get("only");
+  const only = onlyParam === null ? null : onlyParam.split(",").map((x) => x.trim()).filter((x) => /^[0-9a-f-]{36}$/.test(x));
   const db = createAdminClient();
   const plan: { kind: string; to: string; subject: string }[] = [];
   const failures: string[] = [];
 
-  async function deliver(kind: string, m: Outgoing, refs: { video_id?: string; area_id?: string | null }, mark: () => Promise<void>) {
-    plan.push({ kind, to: m.to, subject: m.subject });
+  // `logAs`: what the log keeps instead of the address (a parent's is kept masked).
+  async function deliver(kind: string, m: Outgoing, refs: { video_id?: string; area_id?: string | null; logAs?: string }, mark: () => Promise<void>) {
+    plan.push({ kind, to: refs.logAs ?? m.to, subject: m.subject });
     if (dry) return;
     try {
       const id = await sendEmail(m);
-      await db.from("notifications").insert({ kind, recipient: m.to, video_id: refs.video_id ?? null, area_id: refs.area_id ?? null, provider_id: id });
+      await db.from("notifications").insert({ kind, recipient: refs.logAs ?? m.to, video_id: refs.video_id ?? null, area_id: refs.area_id ?? null, provider_id: id });
       await mark();
     } catch (e) {
       failures.push(`${kind} -> ${m.to}: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+
+  // A run for named videos is the parental-consent part alone (see 9. above).
+  if (only) {
+    await sweepConsent(db, { dry, only, deliver, plan });
+    return NextResponse.json({ ok: failures.length === 0, dry, only, planned: plan.length, plan, failures });
   }
 
   type Person = { id: string; email: string | null };
@@ -68,7 +83,10 @@ export async function GET(request: NextRequest) {
     .select("id, area_id, uploader_name, created_at, area:areas(id, name, language)")
     .is("managers_notified_at", null)
     .eq("status", "pending")
-    .gte("created_at", new Date(Date.now() - 7 * 86400_000).toISOString())
+    // A minor's video is news for the leads once a parent has signed, not before (2026-12-18);
+    // the week then counts from the signature.
+    .or("minor.eq.false,parent_consent.eq.signed")
+    .or(`created_at.gte.${new Date(Date.now() - 7 * 86400_000).toISOString()},parent_signed_at.gte.${new Date(Date.now() - 7 * 86400_000).toISOString()}`)
     .order("created_at");
   type Fresh = { id: string; area_id: string | null; uploader_name: string | null; created_at: string; area: { id: string; name: string; language: string } | null };
   // During a rush (100 uploads in an hour) a digest every sweep is noise and burns the
@@ -468,7 +486,10 @@ export async function GET(request: NextRequest) {
     }, { video_id: g.id, area_id: g.area_id }, mark);
   }
 
-  // 12. People who joined a team through its invite link (2026-12-18): nobody approved
+  // 12. A parent's permission: the reminder, the withdrawal after two weeks, and the word to the uploader.
+  await sweepConsent(db, { dry, only: null, deliver, plan });
+
+  // 13. People who joined a team through its invite link (2026-12-18): nobody approved
   //     them, so the team's leads (admins when it has none) are told who. One email per
   //     lead per DIGEST_MIN_MINUTES: a room of fifty joining is a handful of emails.
   const { data: joinRows } = await db

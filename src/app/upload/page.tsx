@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { AgeStatus } from "@/lib/age";
 import { getViewer } from "@/lib/auth";
 import { RELEASE_VERSION } from "@/lib/release";
 import { createClient } from "@/lib/supabase/server";
@@ -30,5 +31,14 @@ export default async function UploadPage() {
   // Asked once (2026-12-09): the release, and the person's own Instagram handle. An anonymous
   // session has a profile too, so the same browser is not asked twice.
   const released = viewer?.profile.release_version === RELEASE_VERSION;
-  return <UploadFlow areas={areas} myTeams={myTeams} signedIn={!!viewer && !viewer.isAnonymous} released={released} myInstagram={viewer?.profile.instagram_handle ?? null} />;
+  // Age (2026-12-18): an account that gave its birth date is not asked again; an anonymous
+  // session is asked at every upload (a phone gets passed around), unless it is the one
+  // that answered "under 13" in the last day, which stays stopped.
+  let age: AgeStatus = "unknown";
+  if (viewer) {
+    const { data: status } = await supabase.rpc("my_age_status");
+    const known = status === "adult" || status === "minor" || status === "under13" ? (status as AgeStatus) : "unknown";
+    age = viewer.isAnonymous ? (known === "under13" ? "under13" : "unknown") : known;
+  }
+  return <UploadFlow areas={areas} myTeams={myTeams} signedIn={!!viewer && !viewer.isAnonymous} released={released} myInstagram={viewer?.profile.instagram_handle ?? null} age={age} />;
 }

@@ -6,6 +6,7 @@
 //   --no-upload   stops at the review step (captcha is enforced on the live project)
 import { chromium } from "playwright-core";
 import { writeFileSync } from "node:fs";
+import { startUpload } from "./lib/upload-start.mjs";
 const argv = process.argv.slice(2);
 const opt = (flag, fallback = null) => { const i = argv.indexOf(flag); if (i < 0) return fallback; const v = argv[i + 1]; argv.splice(i, 2); return v; };
 const flag = (f) => { const i = argv.indexOf(f); if (i < 0) return false; argv.splice(i, 1); return true; };
@@ -24,9 +25,7 @@ page.on("console", (m) => {
 });
 const t = (ms) => page.waitForTimeout(ms);
 await page.goto(`${base}/upload${query ? `?${query}` : ""}`, { waitUntil: "networkidle" });
-await page.getByRole("button", { name: "Get started" }).click();
-await page.getByRole("button", { name: "I understand" }).click();
-await page.getByRole("button", { name: "I understand" }).click();
+await startUpload(page);   // the two things to understand, an adult's birth date, the release
 await page.getByRole("button", { name: "This changed everything for me." }).click();
 await page.getByRole("button", { name: "Next" }).click();
 await page.getByRole("button", { name: /^Testimony/ }).click();

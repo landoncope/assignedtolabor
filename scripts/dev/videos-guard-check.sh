@@ -55,9 +55,11 @@ begin
   insert into public.area_managers (area_id, user_id, notified_at) values (team, l, now());
   insert into public.videos (user_id, area_id, storage_path) values (o, team, o::text || '/theirs.mp4') returning id into theirs;
 
-  -- The upload the site makes (src/lib/upload-video.ts)
+  -- The upload the site makes (src/lib/upload-video.ts). Since 2026-12-18 it follows a declared
+  -- birth date (an adult's here; scripts/dev/consent-sql-check.sh has the rules for minors).
   set local role authenticated;
   perform pg_temp.act_as(u);
+  perform public.declare_birth_date((current_date - interval '30 years')::date);
   insert into public.videos (user_id, area_id, language, storage_path, file_name, file_size, mime_type, duration_seconds, thumbnail, script, uploader_name, uploader_note, capture_meta, uploader_instagram, release_version, release_accepted_at)
     values (u, team, 'Klingon', u::text || '/1.mp4', 'a.mp4', 1234, 'video/mp4', 12, 'data:image/jpeg;base64,xx', '{"hook":"h","body":"b","cta":"c"}', 'Worf', 'a note', '{"pipeline":"canvas"}', 'worf.son_of_mogh', '2026-12-09', now() - interval '3 years')
     returning id into vid;

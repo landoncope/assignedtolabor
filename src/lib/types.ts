@@ -120,6 +120,18 @@ export type Video = {
   removal_notified_at: string | null;
   removed_at: string | null;
   removed_by: string | null;
+  /**
+   * Age and a parent's permission (2026-12-18). `minor`: the uploader declared a birth date of 13 to 17
+   * (or a lead raised the question); such a video cannot be approved or posted until `parent_consent`
+   * is "signed". The birth date itself and the parent's address are in tables no browser reads.
+   */
+  minor: boolean;
+  age_declared_at: string | null;
+  parent_consent: ParentConsent | null;
+  parent_asked_at: string | null;
+  parent_signed_name: string | null;
+  parent_signed_at: string | null;
+  parent_notified_state: string | null;
   /** The AI lead's recommendation (src/lib/ai-review.ts); it decides nothing. */
   ai_review: AiReview | null;
   ai_review_state: "done" | "failed" | "skipped" | null;
@@ -127,6 +139,12 @@ export type Video = {
   ai_reviewed_at: string | null;
   created_at: string;
 };
+/** needed: no parent has been emailed yet · sent: waiting for their answer · signed · declined · expired (nobody answered in 14 days). */
+export type ParentConsent = "needed" | "sent" | "signed" | "declined" | "expired";
+/** A minor's video that no parent has signed for: it waits, and nobody can approve or post it. */
+export function waitingForParent(v: Pick<Video, "minor" | "parent_consent">): boolean {
+  return v.minor && v.parent_consent !== "signed";
+}
 export type AiVerdict = "post" | "person" | "no";
 export type AiCheck = "ok" | "concern" | "unknown";
 /** What the AI lead said about one video. `saw` = how many frames of the picture it was shown. */

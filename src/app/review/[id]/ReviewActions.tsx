@@ -5,15 +5,16 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { isCueList } from "@/lib/caption-cues";
 import { pictureWarning } from "@/lib/capture-meta";
 import { suggestedCollaborators } from "@/lib/instagram";
-import { areaLabel, type Area, type PublishState, type RenderState, type VideoWithArea } from "@/lib/types";
+import { areaLabel, waitingForParent, type Area, type PublishState, type RenderState, type VideoWithArea } from "@/lib/types";
 import { approveVideo, assignArea, deleteVideo, markPosted, markRemoved, postToInstagram, rejectVideo, reopenVideo, skipRender, unpostVideo } from "../actions";
+import { flagMinor, unflagMinor } from "../consent-actions";
 import CaptionsCard from "./CaptionsCard";
 
 const MAX_CAPTION = 2200;
 type Render = { state: RenderState | null; error: string | null } | null;
 type Publish = { state: PublishState | null; error: string | null; detail?: string | null; postUrl?: string | null; rendering?: boolean; render?: Render };
 
-export default function ReviewActions({ video, areas, caption: scriptCaption, isAdmin, canConnect, canPrepare, renderCurrent }: { video: VideoWithArea; areas: Area[]; caption: string; isAdmin: boolean; canConnect: boolean; canPrepare: boolean; renderCurrent: boolean }) {
+export default function ReviewActions({ video, areas, caption: scriptCaption, isAdmin, canConnect, canPrepare, renderCurrent, leadHeld = false }: { video: VideoWithArea; areas: Area[]; caption: string; isAdmin: boolean; canConnect: boolean; canPrepare: boolean; renderCurrent: boolean; /** A lead, not the uploader's own birth date, put this video on hold for a parent. */ leadHeld?: boolean }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -31,6 +32,9 @@ export default function ReviewActions({ video, areas, caption: scriptCaption, is
   const [confirmPosted, setConfirmPosted] = useState(false);
   const [confirmUnpost, setConfirmUnpost] = useState(false);
   const [confirmRemoved, setConfirmRemoved] = useState(false);
+  const [confirmMinor, setConfirmMinor] = useState(false);
+  // From someone of 13 to 17 with no parent's signature yet (2026-12-18): nothing to approve or post.
+  const parentWait = waitingForParent(video);
   const [publish, setPublish] = useState<Publish>({ state: video.publish_state, error: video.publish_error, render: { state: video.render_state, error: video.render_error } });
   const [captionsDirty, setCaptionsDirty] = useState(false);
   const onCaptionsDirty = useCallback((d: boolean) => setCaptionsDirty(d), []);
@@ -230,7 +234,26 @@ export default function ReviewActions({ video, areas, caption: scriptCaption, is
         </div>
       )}
 
-      {video.status === "pending" && !inFlight && (
+      {video.status === "pending" && !inFlight && parentWait && (
+        <div className="card flex flex-col gap-3 border-gold/60" data-parent-wait>
+          <div className="font-semibold">Waiting for a parent&rsquo;s permission</div>
+          <p className="text-sm">
+            This person is 13 to 17, so the video cannot be approved or posted until a parent or guardian agrees.{" "}
+            {video.parent_asked_at ? `We emailed the parent on ${new Date(video.parent_asked_at).toLocaleDateString()}.` : "They have not given us a parent's email yet; My videos asks them for it."}{" "}
+            It joins your To review list when the parent agrees, and is withdrawn if nobody answers in 14 days.
+          </p>
+          {leadHeld && (
+            <p className="text-xs text-muted">A team lead held this one (&ldquo;looks under 18&rdquo;). If that was a mistake: <button type="button" onClick={() => run(() => unflagMinor(video.id))} disabled={pending} className="underline" data-unflag>They are an adult, put it back in review</button>.</p>
+          )}
+          <details>
+            <summary className="cursor-pointer text-sm text-muted">Not selecting this one</summary>
+            <textarea className="input mt-2 min-h-20" placeholder="Optional note for the uploader" value={note} onChange={(e) => setNote(e.target.value)} />
+            <button onClick={() => run(() => rejectVideo(video.id, note))} disabled={pending} className="btn-danger mt-2 w-full">Mark as not selected</button>
+          </details>
+        </div>
+      )}
+
+      {video.status === "pending" && !inFlight && !parentWait && (
         <div className="card flex flex-col gap-3">
           {frozenNote}
           {connected && !frozen && <>{captionsCard}{captionBox}{collaboratorBox}{dirtyNote}</>}
@@ -241,6 +264,18 @@ export default function ReviewActions({ video, areas, caption: scriptCaption, is
             <textarea className="input mt-2 min-h-20" placeholder="Optional note for the uploader" value={note} onChange={(e) => setNote(e.target.value)} />
             <button onClick={() => run(() => rejectVideo(video.id, note))} disabled={pending} className="btn-danger mt-2 w-full">Mark as not selected</button>
           </details>
+          {/* A lead's doubt about the age someone gave (2026-12-18): hold it for a parent instead of deciding. */}
+          {!video.minor && (confirmMinor ? (
+            <div className="rounded-lg border border-line p-3" data-flag-confirm>
+              <p className="text-sm">Hold this video for a parent&rsquo;s permission? It leaves your list and cannot be posted until a parent agrees. We email the person to add a parent&rsquo;s address (if we have their email); with no answer in 14 days it is withdrawn.</p>
+              <div className="mt-2 flex gap-2">
+                <button onClick={() => { setConfirmMinor(false); run(() => flagMinor(video.id)); }} disabled={pending} className="btn-primary flex-1">Yes, hold it</button>
+                <button onClick={() => setConfirmMinor(false)} disabled={pending} className="btn-secondary flex-1">No</button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" onClick={() => setConfirmMinor(true)} disabled={pending} className="self-start text-sm text-muted underline hover:text-foreground" data-flag>This person looks under 18</button>
+          ))}
         </div>
       )}
 
@@ -286,9 +321,11 @@ export default function ReviewActions({ video, areas, caption: scriptCaption, is
       {video.status === "rejected" && !video.removal_requested_at && (
         <button onClick={() => run(() => reopenVideo(video.id))} disabled={pending} className="btn-secondary">Move back to review</button>
       )}
-      {video.status === "rejected" && video.removal_requested_at && (
+      {video.status === "rejected" && video.removal_requested_at && (video.minor && (video.parent_consent === "declined" || video.parent_consent === "expired") ? (
+        <p className="card text-sm" data-parent-closed>{video.parent_consent === "declined" ? "A parent or guardian did not give permission for this video" : "No parent or guardian answered for this video within 14 days"}{video.removal_requested_at ? ` (${new Date(video.removal_requested_at).toLocaleDateString()})` : ""}. Its file was deleted and it cannot be posted.</p>
+      ) : (
         <p className="card text-sm">The person who sent this video withdrew it{video.removal_requested_at ? ` on ${new Date(video.removal_requested_at).toLocaleDateString()}` : ""}. Its file was deleted and it cannot be posted.</p>
-      )}
+      ))}
 
       {/* "Remove my video" (2026-12-09): only the Instagram app can delete a Reel, so the lead does that and records it here. */}
       {video.status === "posted" && video.removal_requested_at && !video.removed_at && (
