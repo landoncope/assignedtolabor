@@ -173,6 +173,7 @@ begin
   perform pg_temp.fails('an admin cannot approve it either', format('update public.videos set status = ''approved'' where id = %L', vt), 'waiting for a parent');
   perform pg_temp.fails('nobody with a browser can call the signing function', 'select public.consent_sign(''x'', ''A Parent'', ''2026-12-18'')', 'permission denied');
   perform pg_temp.fails('nor the one that prepares the email', format('select public.consent_prepare(%L, %L, ''P'', ''p@example.com'', ''n'', ''h'')', vt, t), 'permission denied');
+  perform pg_temp.fails('nor the one that gives a reserved send back', format('select public.consent_release(%L)', vt), 'permission denied');
   reset role;
   perform pg_temp.nobody();
   perform pg_temp.fails('the server (service role, crons) cannot approve it', format('update public.videos set status = ''approved'' where id = %L', vt), 'waiting for a parent');
@@ -203,6 +204,23 @@ begin
   update public.video_consents set sent_at = now() - interval '2 minutes' where video_id = vt;
   perform pg_temp.ok('after three sends for one video, no more', public.consent_prepare(vt, t, null, '', 'n4', 'h4')->>'code' = 'too_many');
 
+  -- A send is reserved before the email goes, so requests made at the same moment cannot each pass the limits
+  j := public.consent_prepare(vt2, t, 'Pat Parent', 'pat@example.com', 'n5', 'h5');
+  select * into c from public.video_consents where video_id = vt2;
+  perform pg_temp.ok('asking reserves the send before any email goes', j->>'code' = 'ok' and c.asking_at is not null and c.sends = 0);
+  perform pg_temp.ok('so a second request for that video at the same moment is refused', public.consent_prepare(vt2, t, null, '', 'n5b', 'h5b')->>'code' = 'too_soon');
+  perform public.consent_release(vt2);
+  perform pg_temp.ok('a send the mail service refused is given back: asked again at once, and none of the three is spent', public.consent_prepare(vt2, t, null, '', 'n5c', 'h5c')->>'code' = 'ok' and (select sends from public.video_consents where video_id = vt2) = 0);
+  update public.video_consents set sends = 5 where video_id = vt;
+  perform pg_temp.ok('one on its way counts toward the uploader''s six a day, whichever video the next is for', public.consent_prepare(vt3, t, 'Pat Parent', 'pat@example.com', 'n6', 'h6')->>'code' = 'day_limit');
+  perform public.consent_release(vt2);
+  perform pg_temp.ok('and without it there is room for one more', public.consent_prepare(vt3, t, 'Pat Parent', 'pat@example.com', 'n6', 'h6')->>'code' = 'ok');
+  perform public.consent_release(vt3);
+  update public.video_consents set sends = 3, sent_at = now() - interval '2 days' where video_id = vt;
+  update public.video_consents set sends = 30, sent_at = now() where video_id = va;
+  perform pg_temp.ok('thirty in an hour across the whole site and the next is told to wait', public.consent_prepare(vt3, t, 'Pat Parent', 'pat@example.com', 'n6', 'h6')->>'code' = 'busy');
+  update public.video_consents set sends = 0, sent_at = null where video_id = va;
+
   -- The parent signs
   perform pg_temp.ok('a link nobody issued finds nothing', public.consent_sign('h1', 'Pat Parent', '2026-12-18') = 'not_found');
   perform pg_temp.ok('a name is required', public.consent_sign('h3', ' ', '2026-12-18') = 'name');
@@ -227,7 +245,9 @@ begin
   -- The parent says no
   perform public.consent_prepare(vt2, t, 'Pat Parent', 'pat@example.com', 'n5', 'h5');
   perform public.consent_mark_sent(vt2);
+  update public.videos set thumbnail = 'data:image/jpeg;base64,AAAA' where id = vt2;
   perform pg_temp.ok('the parent says no', public.consent_decline('h5') = 'declined');
+  perform pg_temp.ok('and no picture of the child is kept: the still frame goes with the files', (select thumbnail is null and transcript is null and ai_summary is null and caption_state = 'skipped' and ai_review_state = 'skipped' from public.videos where id = vt2));
   select * into v from public.videos where id = vt2; select * into c from public.video_consents where video_id = vt2;
   perform pg_temp.ok('the video is withdrawn like an uploader''s own: not selected, its own note, no "not selected" email', v.status = 'rejected' and v.parent_consent = 'declined' and v.rejection_note like 'A parent or guardian did not give permission%' and v.removal_requested_at is not null and v.removed_at is not null and v.uploader_notified_status = 'rejected');
   perform pg_temp.ok('and the parent''s address is not kept', c.status = 'declined' and c.parent_email is null);
@@ -280,6 +300,23 @@ begin
   out := public.consent_unflag(va);
   select * into v from public.videos where id = va;
   perform pg_temp.ok('the lead can undo it, which lifts the hold', out = 'cleared' and not v.minor and v.parent_consent is null and v.caption_state is null);
+  reset role; perform pg_temp.nobody();
+  update public.videos set publish_state = 'failed', publish_error = 'Instagram refused it' where id = va;
+  set local role authenticated;
+  perform pg_temp.act_as(l);
+  out := public.consent_flag(va);
+  select * into v from public.videos where id = va;
+  perform pg_temp.ok('a video back in review with a failed post''s leftovers can still be held, and the leftovers go', out = 'flagged' and v.minor and v.publish_state is null and v.publish_error is null);
+  out := public.consent_unflag(va);
+  reset role; perform pg_temp.nobody();
+  update public.videos set publish_state = 'queued' where id = va;
+  set local role authenticated;
+  perform pg_temp.act_as(l);
+  perform pg_temp.fails('one on its way to Instagram cannot be held', format('select public.consent_flag(%L)', va), 'being posted right now');
+  reset role; perform pg_temp.nobody();
+  update public.videos set publish_state = null where id = va;
+  set local role authenticated;
+  perform pg_temp.act_as(l);
   update public.videos set status = 'approved' where id = va;
   perform pg_temp.ok('and then approve as usual', (select status from public.videos where id = va) = 'approved');
   perform pg_temp.fails('an approved video cannot be held any more', format('select public.consent_flag(%L)', va), 'still waiting for review');

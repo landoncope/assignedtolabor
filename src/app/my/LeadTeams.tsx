@@ -110,7 +110,7 @@ function MemberRow({ m, areaId, team, siteUrl }: { m: TeamMemberView; areaId: st
       )}
       {removing && (
         <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
-          <span>Take {first} off the {team} team? Their videos stay; they can be invited again.</span>
+          <span>Take {first} off the {team} team? Their videos stay. The invite link still works for them: reset it on the team card if they should not come back.</span>
           <button onClick={remove} disabled={pending} className="font-semibold text-danger underline">Remove</button>
           <button onClick={() => setRemoving(false)} disabled={pending} className="underline">Keep</button>
         </div>

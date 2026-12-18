@@ -46,7 +46,7 @@ if (cmd === "setup") {
     user_id: admin.id, area_id: t.id, language: TEAM.language, storage_path: path, file_name: file.split("/").pop(), file_size: bytes.length, mime_type: "video/mp4",
     duration_seconds: Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]).toString().trim()) | 0,
     script: { hook: "Test post from Assigned To Labor", body: "Checking that approved videos can be posted from the site. This is a test clip.", cta: null },
-    uploader_name: "ig-live-test", status: "pending",
+    uploader_name: "ig-live-test", status: "pending", managers_notified_at: new Date().toISOString(),
   }).select("id").single();
   if (error) throw new Error(error.message);
   if (tmp) rmSync(tmp, { recursive: true, force: true });

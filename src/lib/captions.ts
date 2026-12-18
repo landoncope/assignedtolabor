@@ -349,10 +349,11 @@ export async function sweepCaptions(db: SupabaseClient, dry: boolean, opts: { li
 
 /* ───────────── the words with their times, for videos we transcribed before keeping them ───────────── */
 
-export const RETIME_COLS = "id, status, storage_path, file_purged_at, duration_seconds, transcript, transcript_language, transcript_words";
+export const RETIME_COLS = "id, status, storage_path, file_purged_at, duration_seconds, transcript, transcript_language, transcript_words, minor, parent_consent";
 export type RetimeRow = {
   id: string; status: string; storage_path: string | null; file_purged_at: string | null; duration_seconds: number | null;
   transcript: string | null; transcript_language: string | null; transcript_words: unknown;
+  minor: boolean; parent_consent: string | null;
 };
 
 /**
@@ -362,6 +363,9 @@ export type RetimeRow = {
  * "Prepare captions" on the review page asks again.
  */
 export async function retimeVideo(db: SupabaseClient, v: RetimeRow): Promise<{ cues: Cue[] | null; error?: string }> {
+  // A minor's recording goes to no outside service until a parent has signed (2026-12-18). The sweeps never
+  // pick one; this covers every other way here (the review page's button, the render route), whoever calls.
+  if (v.minor && v.parent_consent !== "signed") return { cues: null, error: "this video is waiting for a parent's permission" };
   if (isWordList(v.transcript_words)) {
     const cues = cuesFromWords(v.transcript_words, v.transcript_language);
     await db.from("videos").update({ caption_cues: cues }).eq("id", v.id);

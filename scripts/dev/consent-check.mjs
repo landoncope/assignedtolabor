@@ -461,6 +461,25 @@ try {
   row = await video(va.id);
   check("the lead can undo it, and Approve is back", row.minor === false && row.parent_consent === null && (await lp.getByRole("button", { name: "Approve" }).count()) === 1 && (await consent(va.id)).birth_date === iso(ADULT));
 
+  /* ───── the limits hold against requests made at the same moment; nothing is made from a waiting video ───── */
+  // The server's first step for a parent email (consent_prepare), called as the server calls it,
+  // many times at once: what a script could do to the page's button. No email is sent here.
+  const burster = await person("burst", { display_name: "Bea Burst" });
+  const vb = await waitingVideo(burster, area.id, clip, "Bea");
+  const burst = await Promise.all(Array.from({ length: 12 }, (_, i) => db.rpc("consent_prepare", { vid: vb, uploader: burster.id, p_name: "A Parent", p_email: `delivered+consent-burst${i}-${ts}@resend.dev`, p_nonce: `nonce-${i}`, p_token_hash: sha(`burst-${ts}-${i}`) })));
+  const codes = burst.map((b) => b.data?.code ?? b.error?.message);
+  check("twelve requests for one video at the same moment: one may send, eleven are told to wait", codes.filter((c) => c === "ok").length === 1 && codes.filter((c) => c === "too_soon").length === 11, codes.join());
+  await db.rpc("consent_release", { vid: vb });
+  const many = [vb];
+  for (let i = 0; i < 7; i++) many.push(await waitingVideo(burster, area.id, clip, "Bea"));
+  const spread = await Promise.all(many.map((vid, i) => db.rpc("consent_prepare", { vid, uploader: burster.id, p_name: "A Parent", p_email: `delivered+consent-spread${i}-${ts}@resend.dev`, p_nonce: `nonce-s${i}`, p_token_hash: sha(`spread-${ts}-${i}`) })));
+  const codes2 = spread.map((b) => b.data?.code ?? b.error?.message);
+  check("eight at once across eight videos of one person: six may send, two are over the day's limit", codes2.filter((c) => c === "ok").length === 6 && codes2.filter((c) => c === "day_limit").length === 2, codes2.join());
+  for (const vid of many) await db.rpc("consent_release", { vid });
+  const tried = await (await fetch(`${base}/api/videos/${vb}/render`, { method: "POST", headers: { authorization: `Bearer ${env.CRON_SECRET}` } })).json();
+  const vbRow = await video(vb, "transcript, transcript_words, render_state, render_path");
+  check("a waiting video is not rendered or sent for transcription, whoever asks", tried.render?.ok === false && /waiting for a parent/.test(tried.render?.error ?? "") && vbRow.transcript === null && vbRow.transcript_words === null && vbRow.render_path === null, JSON.stringify(tried));
+
   /* ───── the wording, public ───── */
   const wp = await (await browser.newContext({ userAgent: PERSON_UA })).newPage();
   await wp.goto(`${base}/parent/release`, { waitUntil: "networkidle" });

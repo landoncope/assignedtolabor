@@ -30,6 +30,8 @@ const REFUSALS: Record<string, string> = {
   own_email: "That is your own email address. We need your parent's or guardian's.",
   too_soon: "We sent it less than a minute ago. Give it a moment, and ask them to check their spam folder.",
   too_many: `We have already emailed about this video ${SENDS_PER_VIDEO} times. Ask your parent to search their inbox and spam folder for "Assigned To Labor".`,
+  day_limit: "That is as many emails as we send to parents for one person in a day. Try again tomorrow.",
+  busy: "We are sending a lot of email right now. Your video is safe; please try again in an hour.",
 };
 
 /**
@@ -85,16 +87,22 @@ export async function askParent(videoId: string, nameRaw: string, emailRaw: stri
 
   const { data: row } = await db.from("videos").select("uploader_name, area_id, area:areas(name, language, instagram_handle)").eq("id", videoId).maybeSingle();
   const video = row as unknown as (Pick<ConsentVideo, "uploader_name" | "area"> & { area_id: string | null }) | null;
-  if (!video) return { error: "Video not found." };
+  // consent_prepare reserved this send (so that requests made at the same moment cannot each
+  // pass the limits): from here every way out settles it, as sent or as given back.
+  if (!video) { await db.rpc("consent_release", { vid: videoId }); return { error: "Video not found." }; }
+  let providerId: string;
   try {
-    const providerId = await sendEmail(parentEmail(p.email, video, token, false));
-    await db.rpc("consent_mark_sent", { vid: videoId });
-    // The log keeps a masked address: the real one lives only with the consent record, and goes when that says so.
-    await db.from("notifications").insert({ kind: "parent_request", recipient: maskEmail(p.email) ?? "a parent", video_id: videoId, area_id: video.area_id, provider_id: providerId });
+    providerId = await sendEmail(parentEmail(p.email, video, token, false));
   } catch (e) {
+    await db.rpc("consent_release", { vid: videoId });
     console.error(`[consent] parent email for video ${videoId} failed: ${e instanceof Error ? e.message : String(e)}`);
-    return { error: "We saved the address but could not send the email. Please try again in a minute." };
+    return { error: "We saved the address but could not send the email. Please try again." };
   }
+  // The email is out. The bookkeeping that follows must not turn that into "could not send".
+  const { error: markErr } = await db.rpc("consent_mark_sent", { vid: videoId });
+  if (markErr) console.error(`[consent] sent the parent email for video ${videoId} but could not record it: ${markErr.message}`);
+  // The log keeps a masked address: the real one lives only with the consent record, and goes when that says so.
+  await db.from("notifications").insert({ kind: "parent_request", recipient: maskEmail(p.email) ?? "a parent", video_id: videoId, area_id: video.area_id, provider_id: providerId });
   for (const path of ["/my/videos", "/review", `/review/${videoId}`]) revalidatePath(path);
   return { ok: true, sentTo: maskEmail(p.email) ?? "your parent", sendsLeft: Math.max(0, SENDS_PER_VIDEO - ((p.sends ?? 0) + 1)) };
 }

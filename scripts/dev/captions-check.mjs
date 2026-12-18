@@ -65,7 +65,7 @@ try {
     const { error: upErr } = await db.storage.from("videos").upload(path, bytes, { contentType: "video/mp4" });
     if (upErr) throw new Error(upErr.message);
     created.paths.push(path);
-    const { data: v, error: vErr } = await db.from("videos").insert({ user_id: created.userId, area_id: created.areaId, language: "Klingon", storage_path: path, file_name: `captions-${n}.mp4`, file_size: bytes.length, mime_type: "video/mp4", duration_seconds: 4, uploader_name: "Maria", status: "pending", ...fields }).select("id").single();
+    const { data: v, error: vErr } = await db.from("videos").insert({ user_id: created.userId, area_id: created.areaId, language: "Klingon", storage_path: path, file_name: `captions-${n}.mp4`, file_size: bytes.length, mime_type: "video/mp4", duration_seconds: 4, uploader_name: "Maria", status: "pending", managers_notified_at: new Date().toISOString(), ...fields }).select("id").single();
     if (vErr) throw new Error(vErr.message);
     created.videoIds.push(v.id);
     await sleep(20); // distinct created_at

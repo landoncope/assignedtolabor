@@ -101,8 +101,11 @@ begin
   select count(*) into n from public.team_goal_report(team);
   perform pg_temp.ok('an admin gets the lead''s view of any team', n = 2);
 
-  -- An upload shows up in both views
+  -- An upload shows up in both views. Put in as the server would (no user id): a
+  -- browser's upload needs a declared birth date since 2026-12-18, which is not this check's subject.
   reset role;
+  perform set_config('request.jwt.claims', '', true);
+  perform set_config('request.jwt.claim.sub', '', true);
   insert into public.videos (user_id, area_id, status, language) values (m, team, 'pending', 'Klingon') returning id into vid;
   set local role authenticated;
   perform pg_temp.act_as(l);

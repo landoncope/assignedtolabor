@@ -32,17 +32,18 @@ export function JoinIntent({ code }: { code: string }) {
 
 /**
  * Shown to a signed-in visitor: one button, and their name if we do not have it. Someone
- * who opened the link signed out and then signed in is joined at once: on this device
- * the note JoinIntent left says so, and for a sign-in link opened in another browser
- * the server does (`invited`).
+ * who opened the link signed out IN THIS BROWSER and then signed in is joined at once
+ * (the note JoinIntent left says so). Nothing the server knows joins anyone without the
+ * tap: a sign-in link opened in another browser lands here with the button, because the
+ * address it was sent to may have been typed by someone else.
  */
-export function JoinNow({ code, team, askName, invited }: { code: string; team: string; askName: boolean; invited: boolean }) {
+export function JoinNow({ code, team, askName }: { code: string; team: string; askName: boolean }) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
   const here = useSyncExternalStore(noop, () => hasIntent(code), () => false);
-  const auto = invited || here;
+  const auto = here;
   const started = useRef(false);
 
   function join(withName: string) {

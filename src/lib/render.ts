@@ -160,6 +160,8 @@ export async function renderVideo(db: Db, videoId: string): Promise<RenderOutcom
   const v = await loadRow(db, videoId);
   if (!v) return { ok: false, error: "Video not found." };
   if (!v.storage_path || v.file_purged_at) return { ok: false, error: "The video file has already been deleted from our storage." };
+  // Nothing is made from a minor's recording until a parent has signed (2026-12-18).
+  if (v.minor && v.parent_consent !== "signed") return { ok: false, error: "This video is waiting for a parent's permission." };
   const skip = renderSkipReason(v);
   if (skip) { await db.from("videos").update({ render_state: "skipped", render_error: skip }).eq("id", v.id); return { ok: false, error: skip, skipped: true }; }
   // Claim it. Another function rendering it right now is the only thing that stops us.
@@ -237,7 +239,14 @@ export async function renderVideo(db: Db, videoId: string): Promise<RenderOutcom
       encodeMs: Date.now() - t0, videoCopied: !drawing, loudness: loud ? { input: Number(loud.input_i), target: TARGET_LUFS } : null, font,
       source: { width: p.width, height: p.height, fps: p.fps, codec: p.codec, fetchMs }, ...(drawing ? { plan: { preset: plan.preset, work: plan.work, why: plan.why } } : {}), ...(note ? { note } : {}),
     };
-    await db.from("videos").update({ render_state: "done", render_path: renderPath, render_key: key, render_error: null, render_meta: meta }).eq("id", v.id);
+    // Only while the video still has its file: one withdrawn while this ran (a parent's no, the uploader's
+    // own) had its files deleted then, and a copy stored now would be one nothing ever removes.
+    const { data: kept } = await db.from("videos").update({ render_state: "done", render_path: renderPath, render_key: key, render_error: null, render_meta: meta })
+      .eq("id", v.id).is("file_purged_at", null).select("id");
+    if (!kept?.length) {
+      await db.storage.from("videos").remove([renderPath]).catch(() => {});
+      return { ok: false, error: "The video was withdrawn while its captions were being added." };
+    }
     return { ok: true, meta };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);

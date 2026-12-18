@@ -225,13 +225,46 @@ try {
   const ep = await elsewhere.newPage();
   ep.on("pageerror", (err) => console.log(`      page error: ${err.message}`));
   await ep.goto(await confirmUrl(mailer.email, "/my"));
+  await ep.waitForURL((u) => u.pathname === `/join/${code}`, { timeout: 30_000 });
+  await ep.locator("[data-join]").waitFor({ timeout: 15_000 });
+  await ep.waitForTimeout(1500); // time for a join nobody asked for to have happened
+  const mbefore = (await db.from("area_members").select("via_invite").eq("area_id", area.id).eq("user_id", mailer.id).maybeSingle()).data;
+  check("the sign-in link, opened in another browser, lands on the invite page with its button and joins nobody by itself", !mbefore && (await ep.locator("[data-joining]").count()) === 0 && (await ep.locator("[data-join]").innerText()).includes(`Join the ${TEAM} team`));
+  check("the note has done its one forward", !!(await db.from("team_join_intents").select("used_at").eq("email", mailer.email).maybeSingle()).data?.used_at);
+  await ep.locator("[data-join]").click();
   await ep.waitForURL(/\/my\?joined=/, { timeout: 30_000 });
   const mrow = (await db.from("area_members").select("via_invite").eq("area_id", area.id).eq("user_id", mailer.id).maybeSingle()).data;
-  check("the sign-in link, opened in another browser, lands on the dashboard and they are on the team", mrow?.via_invite === true && (await ep.locator("[data-joined]").count()) === 1);
-  check("the note is gone once used", ((await db.from("team_join_intents").select("area_id").eq("email", mailer.email)).data ?? []).length === 0);
+  check("their own tap puts them on the team", mrow?.via_invite === true && (await ep.locator("[data-joined]").count()) === 1);
+  check("the note is gone once they have joined", ((await db.from("team_join_intents").select("area_id").eq("email", mailer.email)).data ?? []).length === 0);
   await ep.goto(`${base}/my`);
   check("and the dashboard opens as usual afterwards", new URL(ep.url()).pathname === "/my" && (await ep.locator("[data-streak]").count()) === 1);
   await elsewhere.close();
+
+  // An address typed by SOMEONE ELSE (anyone holding the link can): its owner is sent to the invite page once, and is on no team unless they tap
+  const vp = await signIn(browser, loner.email, "/my/profile", PHONE).catch(() => null); // an account that exists already, signed in
+  await db.from("team_join_intents").upsert({ email: loner.email, area_id: area.id, created_at: new Date().toISOString(), used_at: null });
+  const onTeam = async () => ((await db.from("area_members").select("user_id").eq("area_id", area.id).eq("user_id", loner.id)).data ?? []).length;
+  if (vp) {
+    await vp.goto(`${base}/my`);
+    await vp.waitForURL((u) => u.pathname === `/join/${code}`, { timeout: 30_000 }).catch(() => {});
+    await vp.waitForTimeout(1500);
+    check("someone whose address another person typed is shown the invite, and is not put on the team", new URL(vp.url()).pathname === `/join/${code}` && (await vp.locator("[data-join]").count()) === 1 && (await onTeam()) === 0, vp.url());
+    await vp.goto(`${base}/my`);
+    check("their dashboard opens as usual the next time, still on no team", new URL(vp.url()).pathname === "/my" && (await vp.locator("[data-no-team]").count()) === 1 && (await onTeam()) === 0, vp.url());
+    if (LOCAL) {
+      // The same address typed again on the invite page (a script could, every minute): no second forward that day
+      const again = await (await browser.newContext({ userAgent: UA, ...PHONE })).newPage();
+      await again.goto(inviteUrl);
+      await again.locator('input[type="email"]').fill(loner.email);
+      await again.getByRole("button", { name: "Email me a sign-in link" }).click();
+      await again.waitForTimeout(2500);
+      await again.context().close();
+      const renote = (await db.from("team_join_intents").select("used_at").eq("email", loner.email).maybeSingle()).data;
+      await vp.goto(`${base}/my`);
+      check("typing that address again the same day does not send them on a second time", !!renote?.used_at && new URL(vp.url()).pathname === "/my" && (await onTeam()) === 0, JSON.stringify(renote));
+    }
+    await vp.context().close();
+  } else check("someone whose address another person typed can sign in", false);
   const junk = await fetch(`${base}/join/${code}`, { method: "POST", headers: { "next-action": "0000", "content-type": "text/plain" }, body: "[]" }).catch(() => null);
   check("the lookup of pending invites is not something a browser can call", !junk || junk.status >= 400 || !(await junk.text()).includes(code));
 

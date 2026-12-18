@@ -4,7 +4,6 @@ import Mark from "@/components/Mark";
 import { getViewer } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import LoginForm from "../../login/LoginForm";
-import { pendingJoinCode } from "@/lib/join-intents";
 import { JoinIntent, JoinNow } from "./JoinClient";
 
 export const metadata: Metadata = { title: "Join the team", robots: { index: false, follow: false } };
@@ -16,7 +15,10 @@ type Invite = { area_id: string; area: { id: string; name: string; language: str
  * link that had someone create an account and it would automatically assign them to the
  * correct team"). Whoever opens it and signs in with a real account is on the team at
  * once: no request, no approval. The code is looked up with the service role because the
- * code table is closed to browsers; nothing is changed by opening the page.
+ * code table is closed to browsers; nothing is changed by opening the page. Joining is
+ * always the person's own doing: signing in from this page in this browser, or the Join
+ * button. Having been sent here by the dashboard (an address typed on this page earlier,
+ * perhaps by someone else) joins nobody.
  */
 export default async function JoinPage({ params }: PageProps<"/join/[code]">) {
   const { code: raw } = await params;
@@ -30,12 +32,9 @@ export default async function JoinPage({ params }: PageProps<"/join/[code]">) {
   const viewer = await getViewer();
   const signedIn = !!viewer && !viewer.isAnonymous;
   let already = false;
-  // Did this person ask for their sign-in link from this team's invite page? Then they are joined without another tap.
-  let invited = false;
   if (team && signedIn && viewer) {
     const { count } = await createAdminClient().from("area_members").select("area_id", { count: "exact", head: true }).eq("area_id", team.id).eq("user_id", viewer.userId);
     already = (count ?? 0) > 0;
-    if (!already) invited = (await pendingJoinCode(viewer.userId, viewer.email, team.id)) === code;
   }
   const handle = (team?.instagram_handle ?? "").replace(/^@/, "");
 
@@ -67,7 +66,7 @@ export default async function JoinPage({ params }: PageProps<"/join/[code]">) {
               <Link href="/my" className="btn-primary mt-4 py-3 text-base">Open your dashboard</Link>
             </>
           ) : signedIn && viewer ? (
-            <JoinNow code={code} team={team.name} askName={!viewer.profile.display_name} invited={invited} />
+            <JoinNow code={code} team={team.name} askName={!viewer.profile.display_name} />
           ) : (
             <>
               <JoinIntent code={code} />

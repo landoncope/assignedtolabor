@@ -113,9 +113,21 @@ begin
   perform pg_temp.ok('one that also asked to lead stays for an admin', n = 1);
 
   -- Resetting
+  reset role;
+  insert into public.team_join_intents (email, area_id) values ('noted-' || team || '@example.test', team), ('sent-on-' || team || '@example.test', team);
+  update public.team_join_intents set used_at = now() where email like 'sent-on-%' and area_id = team;
   set local role authenticated;
   perform pg_temp.act_as(l);
+  select count(*) into n from public.team_join_intents;
+  perform pg_temp.ok('no session can read the addresses noted on an invite page', n = 0);
   code2 := public.reset_team_invite(team);
+  reset role;
+  select count(*) into n from public.team_join_intents where area_id = team and used_at is null;
+  perform pg_temp.ok('resetting forgets the addresses noted under the old link', n = 0);
+  select count(*) into n from public.team_join_intents where area_id = team and used_at is not null;
+  perform pg_temp.ok('and keeps a note that already sent someone on, so it cannot be made afresh that day', n = 1);
+  set local role authenticated;
+  perform pg_temp.act_as(l);
   perform pg_temp.ok('a lead resets the link', code2 ~ '^[a-f0-9]{12}\$' and code2 <> code and public.team_invite_code(team) = code2);
   perform pg_temp.act_as(adm);
   delete from public.area_members where area_id = team and user_id = o;

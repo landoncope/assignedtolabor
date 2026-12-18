@@ -260,7 +260,7 @@ export async function sweepReviews(db: SupabaseClient, dry: boolean, opts: { lim
   let rows = (waiting ?? []) as unknown as Row[];
   if (rows.length < limit) {
     const since = new Date(Date.now() - LOOK_BACK_DAYS * 86400_000).toISOString();
-    let dq = db.from("videos").select(COLS).is("ai_review_state", null).in("status", ["posted", "rejected"]).not("transcript", "is", null).is("removal_requested_at", null).gte("created_at", since);
+    let dq = db.from("videos").select(COLS).is("ai_review_state", null).in("status", ["posted", "rejected"]).not("transcript", "is", null).is("removal_requested_at", null).or("minor.eq.false,parent_consent.eq.signed").gte("created_at", since);
     if (opts.only) dq = dq.in("id", opts.only);
     else dq = dq.lt("created_at", new Date(Date.now() - SETTLE_MINUTES * 60_000).toISOString());
     const { data: decided } = await dq.order("created_at", { ascending: false }).limit(limit - rows.length);

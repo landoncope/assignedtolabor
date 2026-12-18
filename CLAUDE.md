@@ -116,8 +116,14 @@ birth date at every upload and nobody under 13 (PR #12); the two-font headline a
 caption font, with open-licensed stand-ins for the paid fonts he named (PR #13). Seen on
 the way: Spanish, Philippines and Slovak lost their Instagram connections on 12-15 and
 12-16 (English too, and reconnected the same day; Taiwan has been out since 11-07), so
-English is the only channel connected; and two approved, unposted English videos from
-October show children. See the 2026-12-18 bullet below and "Travis's answers of
+English is the only channel connected; and nine videos from the 2026-10-12 gathering
+show people who look under 18 (five approved and unposted, three waiting, one posted on
+12-06). **A double-check the same evening** (Landon: "spend some time double-checking
+everything before I send a message to Travis"; every claim re-read against production,
+every check re-run, two independent reads of the new code) found the lock on minors'
+videos sound and closed what it did find the same hour: an invite link's holder could
+put someone else on a team, and the limits on emails to parents could be beaten by
+asking in parallel. See the 2026-12-18 bullets below and "Travis's answers of
 2026-12-18" under Decisions.
 
 ### Where we paused (2026-12-18: Travis's answers are built and live; waiting on his lawyer's read of the two releases, three channels reconnecting to Instagram, the first real post with the new headline, and Gathering Israel's sheet of totals)
@@ -516,21 +522,45 @@ Nothing is half-built. Pick up here.
     at the time. The same thing happened on 10-27/30, so it is about monthly and hits
     the accounts together: a password change, "log out of all devices" in Accounts
     Center, or Instagram's own sweep. Nothing to build; Landon told Travis.
-  - **Two approved English videos from 10-12 show children**, found when the fonts
-    work drew samples: 0bc55a14 (a small child, 7 s, no name) and 0e6f73e1 ("Paisley",
-    looks about twelve to fourteen). Neither is posted; the AI lead says "person" on
-    both. Under the rule of this date the first should be marked not selected and the
-    second needs a parent (move it back to pending, then "This person looks under 18").
-    Nothing was changed by Claude: they are the English leads' to decide. Told Travis.
+  - **Nine videos from the 2026-10-12 gathering show people who look under 18.** Two
+    were found when the fonts work drew samples; the evening's double-check read every
+    waiting, approved and posted video's AI recommendation and stored frame and found
+    the rest (the AI lead says "person" on all nine, and the frames agree). **Approved,
+    not posted (5, all English):** 0bc55a14 (a small child, 7 s), acda2731, d3c74403,
+    0e6f73e1 ("Paisley"), aeb15a0e ("Brandon"). **Waiting (3):** 126a9f05 (a child,
+    English), 81624de1 (English), f6855008 ("Ayva", Spanish). **Posted (1):** 6f82ead5
+    ("Ayva", English, posted 2026-12-06, https://www.instagram.com/reel/Dgm5Z4oyJII/).
+    The other 34 posted frames show nobody who plainly looks under 18, though only the
+    leads know the people. Under the rule of this date: the two young children are
+    marked not selected; a 13 to 17 year old needs a parent. Only Paisley can be asked
+    through the site (an account with a confirmed address: move her video back to
+    review, then "This person looks under 18"); the other six unposted ones came from
+    signed-out phones nobody can write to, so holding them only withdraws them after 14
+    days, and "not selected, record again" is the honest route. The posted Reel is the
+    English leads' and Travis's call (take it down in the Instagram app, or keep it
+    with the parent's word). Nothing was changed by Claude. Told Travis.
+  - **Test emails reached Travis.** He and Landon each got three "new videos to review"
+    emails on 12-18 (10:25, 11:00 and 15:45 UTC) and two on 11-01 for test clips that
+    were deleted minutes later: the Instagram flow check and the captions check put
+    pending videos on a test team with no lead and never marked them as told, so
+    production's notify sweep told the admins. Both scripts (and
+    `instagram-live-test.mjs`) now stamp `managers_notified_at`. Any new check that
+    inserts a video must do the same, and give its team a throwaway lead.
   - **The first real post with the new headline** is the English team's next one-tap
     post: how it reads on a phone. Rebekah's 110 s clip 931196bf is rendered and
     waiting: "Try again" on its review page posts it (see the render that ran out of
     time, under Decisions).
   - **Not exercised by a person yet:** an upload through the real captcha now that the
-    database wants a birth date (an anonymous session's upload was driven locally with
-    a stand-in for the captcha, and the screens before the captcha were looked at on
-    production); a parent email opened in a real mail client; an invite link opened
-    from a real phone through Google.
+    database wants a birth date. As of the evening of 12-18 NOBODY had uploaded since
+    the rule went live (the last real upload was 12-15; no birth date had ever been
+    declared on production). What a script can prove is proven: `node
+    scripts/dev/first-upload-check.mjs` walks a visitor with NO session through the
+    real pages against the live database, for an adult and a 16-year-old (the session
+    is made at "Send it in", then the birth date, then the file, then the row; 30
+    checks). What it cannot: the Turnstile widget itself, which gates "Send it in" for
+    everyone on production and whose code was not touched. Also not exercised: a parent
+    email opened in a real mail client; an invite link opened from a real phone through
+    Google.
   - **By people, whenever:** the link in each Instagram bio changed to
     assignedtolabor.org/<team> (Travis's go; Gathering Israel not heard on it); licences
     if Travis wants the exact fonts; Gathering Israel's sheet of totals; and the loose
@@ -547,7 +577,20 @@ Nothing is half-built. Pick up here.
     browser check then dies with a launch timeout or "fetch failed" (run long checks
     under `caffeinate -dimsu`), and zsh does not split an unquoted variable, so
     `env $E npx next build` sets ONE variable and the build runs without the mock
-    settings (export them in a subshell instead).
+    settings (export them in a subshell instead). Three more from the evening: the
+    Instagram flow check on a build that points ElevenLabs at the captions mock fails
+    three checks unless the mock is first told `curl
+    'http://127.0.0.1:3997/__config?stt=empty&keep=1'` (its header says so); a rule
+    check that inserts a video "as the server" must clear the JWT claims as well as the
+    role, or the insert guard sees the last impersonated user and now wants a birth
+    date; and when editing files from a script, JavaScript's `String.replace` reads
+    `` $` ``, `$'` and `$&` in the REPLACEMENT as patterns (it tripled a file): pass a
+    function, or use the Edit tool.
+  - **An independent read pays for itself.** The evening's two reviewers (fresh agents
+    given the files and the rules, not the author's conclusions, told to report only
+    defects they could trace) each found a real one in code that 400 checks had passed:
+    the checks proved what the author thought of. Worth doing before telling anyone a
+    security-sensitive feature is done.
 
 ### After the 2026-09-19 event (do these, then delete this list)
 
@@ -1630,18 +1673,39 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     sign-in email lands on `/my`, not on the page that asked for it, and often in
     another browser (a mail app's own), which is why the lead application sends its
     own email. So the invite page notes the typed address before the link goes out
-    (`rememberJoin` -> `team_join_intents`, server only, used for two hours), `/my`
-    sends that person on to the invite page, and they are joined there without a tap.
-    `pendingJoinCode` lives in `src/lib/join-intents.ts` and must never move into a
+    (`rememberJoin` -> `team_join_intents`, server only, used for two hours), and `/my`
+    sends that person on to the invite page ONCE, where they tap Join. **The note
+    joins nobody** (changed the evening it shipped): until then the forwarded person
+    was joined without a tap, and since anyone holding a link can type any address on
+    its page, a link holder could put someone else on the team the next time that
+    person opened their dashboard (their next upload then defaulted to that team, and
+    a lead of it could read their profile). Now only two things join a person: signing
+    in from the invite page in the same browser (the device's own note), or the
+    button. A used note (`used_at`) forwards nobody again and the same address cannot
+    be noted for that team again for a day, so a script cannot keep bouncing someone
+    off their dashboard; a prefetch of `/my` does not use the forward up; and resetting
+    a team's link forgets the unused notes made under the old one (before, someone
+    about to be removed could note their own address and be sent on to the NEW link).
+    `takePendingJoin` lives in `src/lib/join-intents.ts` and must never move into a
     "use server" file: it takes a user id and an address as given. Someone already
     signed in gets one button, and is asked their name if we have none. Because nobody
     approves these people: the team's leads (admins when it has none) get an email
     naming who joined (`team_joined` in the notify sweep, at most one per lead per 30
     minutes; `area_members.via_invite`, `lead_notified_at`), and a lead can take a
     member off the team from the members list ("Remove from the team", which asks
-    first; RLS already allowed it, only the button was missing). Not built: a link per
+    first; RLS already allowed it, only the button was missing; the question now says
+    the link still works for them unless it is reset). Not built: a link per
     person (who invited whom), a QR of the link for events, an expiry. Migrations
-    `20261218110000_team_invites.sql` and `20261218113000_join_intents.sql`.
+    `20261218110000_team_invites.sql`, `20261218113000_join_intents.sql` and
+    `20261218200000_join_intent_once.sql`. **Known, small, left alone** (from the
+    evening's independent read): someone who leaves and rejoins makes each lead's
+    "joined" email go out again (at most one per lead per 30 minutes); when one lead's
+    email fails and a co-lead's succeeds, the failed one is not retried; a script
+    holding a live code can fill a team's 500 notes and stop the email path forwarding
+    for two hours; a lead calling the action directly can remove a co-lead's MEMBER row
+    (they stay a lead); and, older than this work, the policy `area_members_leads_write`
+    is `for all`, so a lead who knew a person's user id could add them to the team
+    through the API and then read their profile.
   - **Parental consent for minors: BUILT** (PR #12; Travis's go on the 12-09 scope with
     three changes: nobody under 13 at all, "even with a parent uploading"; a birth date
     at every upload; and after a 13 to 17 year old uploads, a message that collects the
@@ -1738,9 +1802,9 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
       under 18 goes to a person). `REVIEW_CRITERIA_VERSION` 2026-12-18; the advice on
       the 23 still-pending videos was cleared after the deploy to be made again, the
       decided ones left as they were.
-    - **Tests:** `scripts/dev/consent-sql-check.sh` (82 rolled-back rule checks with
+    - **Tests:** `scripts/dev/consent-sql-check.sh` (92 rolled-back rule checks with
       the requirement in place) and `node scripts/dev/consent-check.mjs
-      http://localhost:3003 [dir]` (91 browser checks: an adult, under 13 and the stop
+      http://localhost:3003 [dir]` (94 browser checks: an adult, under 13 and the stop
       that stays, 13 to 17 through the parent's email to the parent's page, agree, no,
       a yes taken back, the review lock, My videos, the limits, the reminder and the
       withdrawal, a lead's hold, and an ANONYMOUS session's uploads, stood in for by a
@@ -1756,6 +1820,41 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     - **Known and accepted:** the dashboard's "waiting for review" counts include a
       video waiting for a parent; `team_overview` and the channel table were left
       alone.
+    - **Tightened the same evening** (migration `20261218210000_consent_tighten.sql`;
+      an independent read found no way to approve, queue or post a minor's unsigned
+      video and no way for a browser to read a birth date, a parent's address or a
+      link's key, and these):
+      (1) **The email limits could be beaten by asking in parallel:** they were counted
+      from what had been sent, written down after the mail service accepted, so a
+      hundred requests at once each saw nought. `consent_prepare` now takes one lock for
+      the whole site, counts what is sent AND what is on its way, applies the six a day
+      and thirty an hour itself (codes `day_limit`, `busy`) and reserves its send
+      (`video_consents.asking_at`, dead after two minutes); `consent_mark_sent` turns
+      the reservation into a send and `consent_release` gives it back when the mail
+      service refuses, so a failure costs none of the three.
+      (2) **Two side doors to the transcription service:** "Prepare the captions" and
+      `POST /api/videos/[id]/render` reached `retimeVideo` without looking at consent
+      (the page hides both for a waiting video, so it took a lead calling them
+      directly or a page left open). `retimeVideo` and `renderVideo` now refuse a
+      minor's unsigned video themselves, and the AI lead's look back over decided
+      videos leaves one out.
+      (3) **A parent's no kept the picture:** the files went, but the still frame in
+      the row (`videos.thumbnail`) and anything transcribed stayed, and the frame went
+      on showing in the leads' Not selected list. `consent_withdraw_video` clears them.
+      (4) **"This person looks under 18" was refused** on a video that came back to
+      review with a failed post's bookkeeping on it; `consent_flag` clears it, and says
+      so when a post is in flight.
+      (5) A render that finishes after its video was withdrawn deletes its own output
+      instead of storing a copy nothing would ever remove.
+      **Known and NOT fixed:** the database works a person's age out on the UTC day
+      and the phone on its own, so on the exact day of a 13th or 18th birthday the two
+      can disagree for some hours (Manila before 8 in the morning: a new 13-year-old is
+      stopped for a day, a new 18-year-old's video is held for a parent; a US evening
+      before the birthday errs the other way). The fix is the phone sending its own
+      date, accepted within a day of the server's; three functions change. And an
+      account whose age is on file but whose session ends between opening the page and
+      "Send it in" uploads the file as a new anonymous session and is then refused
+      (rare; before 12-18 that upload went in as a stranded anonymous one).
   - **The headline in two fonts, and the caption font: BUILT** (PR #13). Travis sent a
     picture ("IF YOU'RE FUNNY LIKE" small over "TOM HOLLAND" large): "The headline uses
     two distinct fonts: Gotham Bold for the top line, paired with Bodoni Poster
@@ -2039,8 +2138,8 @@ rolled-back transaction, by setting the JWT claims Postgres sees),
 `scripts/dev/profiles-guard-check.sh` (8), `scripts/dev/dashboard-sql-check.sh`
 (23, same harness), `scripts/dev/render-sql-check.sh` (4),
 `scripts/dev/impact-sql-check.sh` (28), `scripts/dev/videos-guard-check.sh` (17: what
-a browser session may write to `videos`), `scripts/dev/invite-sql-check.sh` (26: who gets a
-team's invite code, joining with it, resetting it), `node scripts/dev/streak-check.mjs` (12: the
+a browser session may write to `videos`), `scripts/dev/invite-sql-check.sh` (29: who gets a
+team's invite code, joining with it, resetting it, the notes an invite page leaves), `node scripts/dev/streak-check.mjs` (12: the
 streak rules on a real member's upload dates), `scripts/dev/december-sql-check.sh` (30: the
 release stamp, "remove my video", the team board, the admin-only settings),
 `node scripts/dev/team-page-check.mjs http://localhost:3001 [dir]` (50 browser checks
@@ -2051,12 +2150,18 @@ video" both ways, the team board and its mention emails, and the shared sheet, w
 is a CSV server the script runs; build with `IMPACT_SHEET_TEST_HOST=127.0.0.1:3995`
 and no Turnstile key; it uploads through the real flow as a signed-in member, which
 needs no captcha),
-`node scripts/dev/dashboard-check.mjs http://localhost:3001 [dir]` (46 browser checks of
+`node scripts/dev/dashboard-check.mjs http://localhost:3001 [dir]` (51 browser checks of
 the dashboard of 2026-12-18 and the invite links: the three cards and their places on a
 wide screen and a phone, the streak with a goal changed, Your details, what leads and
-admins see besides, the join page signed out, signed in, by email in another browser,
-already on the team and with a dead link, the reset, "remove from the team", the email
-planned for leads; it sends nothing and asks Instagram nothing) and
+admins see besides, the join page signed out, signed in, by email in another browser
+(forwarded once, joined only by their own tap), an address someone else typed, already
+on the team and with a dead link, the reset, "remove from the team", the email planned
+for leads; it sends nothing and asks Instagram nothing),
+`node scripts/dev/first-upload-check.mjs http://localhost:3003` (30 browser checks of
+the first upload from a browser with NO session, an adult's and a 16-year-old's: the
+page's own call to start an anonymous session is answered with the session of a
+throwaway account flagged anonymous, nothing goes to the captcha-protected endpoint,
+and everything after it is real) and
 `node scripts/dev/lead-flow-check.mjs http://localhost:3001 fake-cam.y4m [dir]` (44
 browser checks of the team lead application; build and start with
 `NEXT_PUBLIC_TURNSTILE_SITE_KEY= NEXT_PUBLIC_SITE_URL=http://localhost:3001`; it counts
