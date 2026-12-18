@@ -158,7 +158,7 @@ export default function ReviewActions({ video, areas, caption: scriptCaption, is
     />
   );
   const postDisabled = pending || captionsDirty;
-  const dirtyNote = captionsDirty && <p className="text-xs text-gold">Save the captions first.</p>;
+  const dirtyNote = captionsDirty && <p className="text-xs text-gold-ink">Save the captions first.</p>;
 
   const collaboratorBox = (
     <label className="block">

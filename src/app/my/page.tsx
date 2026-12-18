@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import Nav from "@/components/Nav";
 import { getViewer } from "@/lib/auth";
 import { siteUrl } from "@/lib/email";
-import { daysAgo, dueText, formatDay, goalDef, goalStatus, type GoalState } from "@/lib/goals";
+import { daysAgo, dueText, formatDay, goalDef, goalStatus } from "@/lib/goals";
 import ChannelOverview from "@/components/ChannelOverview";
 import { loadChannelOverview, type ChannelRow } from "@/lib/channel-overview";
 import { loadImpact, type ImpactView } from "@/lib/impact";
@@ -12,11 +12,10 @@ import { statsForDashboard, type StatsRow } from "@/lib/instagram-stats";
 import { LEAD_STATUS_LABEL, type LeadApplication } from "@/lib/lead";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { AREA_SUMMARY_COLS, STATUS_LABEL, type AreaSummary, type TeamPost, type VideoStatus } from "@/lib/types";
+import { AREA_SUMMARY_COLS, type AreaSummary, type TeamPost, type VideoStatus } from "@/lib/types";
 import ClaimCard, { type Claimable } from "./ClaimCard";
-import GoalCard, { type GoalView } from "./GoalCard";
 import LeadTeams, { type TeamMemberView, type TeamReport } from "./LeadTeams";
-import ProfileCard from "./ProfileCard";
+import StreakCard from "./StreakCard";
 import TeamBoard from "./TeamBoard";
 import TeamStats, { type TeamOverview } from "./TeamStats";
 
@@ -29,10 +28,13 @@ type ReportRow = {
 };
 
 /**
- * The dashboard (2026-10-30, Travis): what people land on after signing in. The team's
- * Instagram numbers and its board, the person's upload goal with its countdown, and for
- * leads every member's goal and last upload. The person's own videos have their own tab
- * since 2026-12-09 (/my/videos), which is also where an anonymous upload session lands.
+ * The dashboard (2026-10-30, Travis): what people land on after signing in. Since his
+ * sketch of 2026-12-18 a member sees three things and nothing else: their streak and
+ * upload goal, their team's card (the Instagram account, its numbers, recent posts, the
+ * team's invite link) and the team's bulletin board. Leads also get every member's goal
+ * and last upload, and admins every channel at a glance. The person's own videos have
+ * their own tab since 2026-12-09 (/my/videos), which is also where an anonymous upload
+ * session lands; name, phone and email settings moved to /my/profile.
  */
 export default async function MyPage({ searchParams }: PageProps<"/my">) {
   const sp = await searchParams;
@@ -63,6 +65,7 @@ export default async function MyPage({ searchParams }: PageProps<"/my">) {
   const teamData = new Map<string, { overview: TeamOverview | null; stats: StatsRow | null }>();
   let impact = new Map<string, ImpactView>();
   const boards = new Map<string, TeamPost[]>();
+  const invites = new Map<string, string>();
   const reports: TeamReport[] = [];
   if (signedIn && viewer) {
     const [{ data: mem }, { data: areaRows }] = await Promise.all([
@@ -77,12 +80,15 @@ export default async function MyPage({ searchParams }: PageProps<"/my">) {
     // of every channel has its own, guarded refresh (see src/lib/instagram-stats.ts).
     const [, impactByTeam, overviewRows, { data: postRows }] = await Promise.all([
       Promise.all(myTeams.map(async (a) => {
-        const [{ data: ov }, stats] = await Promise.all([
+        const [{ data: ov }, stats, { data: code }] = await Promise.all([
           supabase.rpc("team_overview", { aid: a.id }),
           statsForDashboard(admin, a.id, !!a.instagram_user_id).catch((e: unknown) => { console.error(`[dashboard] stats for ${a.id}: ${e instanceof Error ? e.message : String(e)}`); return null; }),
+          // The team's invite link, for everyone on it (made on first use; see 20261218110000_team_invites.sql).
+          supabase.rpc("team_invite_code", { aid: a.id }),
         ]);
         const row = (Array.isArray(ov) ? ov[0] : ov) as TeamOverview | undefined;
         teamData.set(a.id, { overview: row ?? null, stats });
+        if (typeof code === "string" && code) invites.set(a.id, `${siteUrl}/join/${code}`);
       })),
       // What each of the person's channels has led to: figures, stories, form page opens.
       loadImpact(supabase, myTeams, siteUrl, now),
@@ -115,84 +121,84 @@ export default async function MyPage({ searchParams }: PageProps<"/my">) {
     }
   }
 
-  // The person's own goal and its countdown.
+  // The person's own goal: the streak is counted in the card (in their own calendar);
+  // the reminder emails still run on the rolling clock of src/lib/goals.ts.
   const profile = viewer?.profile ?? null;
   const status = signedIn && profile ? goalStatus(profile.upload_goal, profile.upload_goal_set_at, videos[0]?.created_at ?? null, now) : null;
-  const goalView: GoalView | null = status ? {
-    label: status.goal.label, every: status.goal.every, state: status.state as GoalState, fraction: status.fraction,
-    due: dueText(status), dueDay: formatDay(status.dueAt),
-    since: status.sinceIsUpload ? `Last video ${daysAgo(status.since, now)} (${formatDay(status.since)})` : `Goal set ${daysAgo(status.since, now)} (${formatDay(status.since)}), no video since`,
-    remind: `We email a reminder ${status.goal.remindHoursBefore >= 48 ? `${status.goal.remindHoursBefore / 24} days` : status.goal.remindHoursBefore === 24 ? "a day" : "12 hours"} before it is due.`,
-  } : null;
-  const uploads30 = videos.filter((v) => now.getTime() - new Date(v.created_at).getTime() < 30 * 86400_000).length;
+  const lead_time = status ? (status.goal.remindHoursBefore >= 48 ? `${status.goal.remindHoursBefore / 24} days` : status.goal.remindHoursBefore === 24 ? "a day" : "12 hours") : "";
+  const reminder = !status ? null
+    : status.state === "overdue" ? `By your goal the next video was due ${formatDay(status.dueAt)}.`
+    : `We email a reminder ${lead_time} before the next one is due (${formatDay(status.dueAt)}).`;
+  const joined = typeof sp.joined === "string" ? sp.joined.slice(0, 80) : null;
+  const [first, ...rest] = myTeams;
+  const teamCard = (a: AreaSummary) => {
+    const isLead = !!viewer && (viewer.isAdmin || viewer.managedAreaIds.includes(a.id));
+    return <TeamStats team={a} overview={teamData.get(a.id)?.overview ?? null} stats={teamData.get(a.id)?.stats ?? null} impact={impact.get(a.id) ?? null} isLead={isLead} inviteUrl={invites.get(a.id) ?? null} />;
+  };
+  const teamBoard = (a: AreaSummary) => {
+    if (!viewer) return null;
+    const isLead = viewer.isAdmin || viewer.managedAreaIds.includes(a.id);
+    // A lead can @ the people on the team who have given a name (never an email address: the board is the whole team's).
+    const people = isLead ? (reports.find((r) => r.area.id === a.id)?.members ?? []).filter((m) => !m.isSelf && m.name !== m.email && m.name !== "Someone").map((m) => ({ id: m.userId, name: m.name })) : [];
+    return <TeamBoard areaId={a.id} team={a.name} posts={boards.get(a.id) ?? []} viewerId={viewer.userId} isLead={isLead} people={people} />;
+  };
 
   return (
     <>
       <Nav current="my" />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8">
-        {sp.denied && <p className="mb-4 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">You don&apos;t have access to that page.</p>}
-        <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-bold">Dashboard</h1>
-          <Link href="/upload" className="btn-primary">Record a video</Link>
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
+        {sp.denied && <p className="mb-4 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">You don&apos;t have access to that page.</p>}
+        {joined && <p className="mb-4 rounded-xl border border-gold/60 bg-gold/15 px-3 py-2 text-sm" data-joined><b>You&rsquo;re on the {joined} team.</b> Welcome! Your team&rsquo;s numbers and its bulletin board are below.</p>}
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="eyebrow">Assigned To Labor</p>
+            <h1 className="mt-1 text-3xl uppercase sm:text-4xl">Dashboard</h1>
+          </div>
+          <Link href="/upload" className="btn-primary px-6 py-3 text-base">Record a video</Link>
         </div>
         {toClaim.length > 0 && <ClaimCard videos={toClaim} />}
+        {lead && (lead.status === "started" || lead.status === "submitted") && (
+          <Link href={lead.status === "started" ? "/lead/video" : "/lead"} className={`card mt-4 flex items-center justify-between gap-3 hover:border-accent ${lead.status === "started" ? "border-gold/60 bg-gold/10" : ""}`}>
+            <span className="text-sm"><b>Team lead application.</b> {lead.status === "started" ? "Part 2 is waiting: a short video on why you would like to lead." : LEAD_STATUS_LABEL[lead.status] + "."}</span>
+            <span className="shrink-0 text-sm font-semibold text-accent">{lead.status === "started" ? "Record it ›" : "Open ›"}</span>
+          </Link>
+        )}
 
         {signedIn && viewer && (
-          <div className="mt-6 flex flex-col gap-6">
-            {/* The team's numbers, or the invitation to join one. */}
-            <section>
-              <h2 className="text-lg font-semibold">{myTeams.length === 1 ? "Your team" : "Your teams"}</h2>
-              {myTeams.length === 0 ? (
-                <div className="card mt-2">
-                  <p className="text-sm"><b>Apply to start or join a team.</b> After joining, you will see your team&rsquo;s data here: its Instagram followers, its posts and how they are doing, and what the channel has led to.</p>
+          <div className="mt-6 flex flex-col gap-5">
+            {/* Travis's sketch: the streak beside the team, the bulletin board across the page below. */}
+            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+              <StreakCard current={profile?.upload_goal ?? null} email={viewer.email} uploads={videos.map((v) => v.created_at)} now={now.toISOString()} reminder={reminder} />
+              {first ? teamCard(first) : (
+                <section className="card p-5" data-no-team>
+                  <h2 className="text-lg uppercase">Your team</h2>
+                  <p className="mt-2 text-sm"><b>Apply to start or join a team.</b> After joining, you will see your team&rsquo;s data here: its Instagram followers, its posts and how they are doing, and what the channel has led to.</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Link href="/my/teams" className="btn-primary">Join or start a team</Link>
                     <Link href="/lead" className="btn-secondary">Apply to lead a team</Link>
                   </div>
-                </div>
-              ) : (
-                <div className="mt-2 flex flex-col gap-3">
-                  {myTeams.map((a) => {
-                    const isLead = viewer.isAdmin || viewer.managedAreaIds.includes(a.id);
-                    // A lead can @ the people on the team who have given a name (never an email address: the board is the whole team's).
-                    const people = isLead ? (reports.find((r) => r.area.id === a.id)?.members ?? []).filter((m) => !m.isSelf && m.name !== m.email && m.name !== "Someone").map((m) => ({ id: m.userId, name: m.name })) : [];
-                    return (
-                      <div key={a.id} className="flex flex-col gap-3">
-                        <TeamStats team={a} overview={teamData.get(a.id)?.overview ?? null} stats={teamData.get(a.id)?.stats ?? null} impact={impact.get(a.id) ?? null} isLead={isLead} />
-                        <TeamBoard areaId={a.id} team={a.name} posts={boards.get(a.id) ?? []} viewerId={viewer.userId} isLead={isLead} people={people} />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              {channels.length > 0 && <div className="mt-3"><ChannelOverview rows={channels} /></div>}
-            </section>
-
-            <GoalCard current={profile?.upload_goal ?? null} email={viewer.email} view={goalView} uploads30={uploads30} />
-
-            {reports.length > 0 && <LeadTeams reports={reports} isAdmin={viewer.isAdmin} siteUrl={siteUrl} />}
-
-            <ProfileCard name={profile?.display_name ?? ""} phone={profile?.phone ?? ""} email={viewer.email} instagram={profile?.instagram_handle ?? ""} mentionEmails={profile?.mention_emails ?? true} onTeam={myTeams.length > 0} />
-
-            <div className="flex flex-col gap-3">
-              <Link href="/my/videos" className="card flex items-center justify-between gap-3 hover:border-accent" data-my-videos>
-                <span className="text-sm"><b>My videos.</b> {videos.length === 0 ? "You have not sent one yet." : `${videos.length} sent · the latest: ${STATUS_LABEL[videos[0].status].toLowerCase()} (${formatDay(new Date(videos[0].created_at))}).`}</span>
-                <span className="shrink-0 text-sm text-accent">Open ›</span>
-              </Link>
-              <Link href="/my/teams" className="card flex items-center justify-between gap-3 hover:border-accent">
-                <span className="text-sm"><b>Teams.</b> Join a team or start one, and your videos go straight to its lead.</span>
-                <span className="shrink-0 text-sm text-accent">Open ›</span>
-              </Link>
-              {lead && (lead.status === "started" || lead.status === "submitted") && (
-                <Link href={lead.status === "started" ? "/lead/video" : "/lead"} className={`card flex items-center justify-between gap-3 hover:border-accent ${lead.status === "started" ? "border-gold/60 bg-gold/10" : ""}`}>
-                  <span className="text-sm"><b>Team lead application.</b> {lead.status === "started" ? "Part 2 is waiting: a short video on why you would like to lead." : LEAD_STATUS_LABEL[lead.status] + "."}</span>
-                  <span className="shrink-0 text-sm text-accent">{lead.status === "started" ? "Record it ›" : "Open ›"}</span>
-                </Link>
+                </section>
               )}
             </div>
+            {first && teamBoard(first)}
+            {rest.map((a) => (
+              <div key={a.id} className="flex flex-col gap-5">
+                {teamCard(a)}
+                {teamBoard(a)}
+              </div>
+            ))}
+
+            {/* Leads and admins only, below what every member sees. */}
+            {reports.length > 0 && <LeadTeams reports={reports} isAdmin={viewer.isAdmin} siteUrl={siteUrl} />}
+            {channels.length > 0 && <ChannelOverview rows={channels} />}
+
+            <p className="text-sm text-muted">
+              <Link href="/my/profile" className="font-medium text-accent underline underline-offset-2" data-profile-link>Your details</Link> (name, phone, emails)
+              {" · "}<Link href="/my/videos" className="font-medium text-accent underline underline-offset-2" data-my-videos>My videos</Link>{videos.length > 0 ? ` (${videos.length})` : ""}
+              {" · "}<Link href="/my/teams" className="font-medium text-accent underline underline-offset-2">Teams</Link>
+            </p>
           </div>
         )}
-
       </main>
     </>
   );

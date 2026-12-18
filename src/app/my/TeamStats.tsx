@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { StatsRow } from "@/lib/instagram-stats";
 import { areaLabel, type AreaSummary } from "@/lib/types";
+import InviteLink from "./InviteLink";
 import TeamImpact, { type ImpactView } from "./TeamImpact";
 
 /** A row of team_overview (supabase/migrations/20261030120000_dashboard_goals.sql). */
@@ -13,8 +14,10 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "sh
  * The team's numbers for its members (2026-10-30, Travis): what Instagram says about the
  * team's account (cached by src/lib/instagram-stats.ts) and what this site knows about
  * the team's videos. (Admins see every channel in src/components/ChannelOverview.tsx.)
+ * Laid out after his sketch of 2026-12-18: the account, four figures, the last 30 days,
+ * the team's own numbers, recent posts; and the team's invite link at the foot.
  */
-export default function TeamStats({ team, overview, stats, impact, isLead }: { team: AreaSummary; overview: TeamOverview | null; stats: StatsRow | null; impact: ImpactView | null; isLead: boolean }) {
+export default function TeamStats({ team, overview, stats, impact, isLead, inviteUrl }: { team: AreaSummary; overview: TeamOverview | null; stats: StatsRow | null; impact: ImpactView | null; isLead: boolean; inviteUrl: string | null }) {
   const handle = (team.instagram_handle ?? stats?.username ?? "").replace(/^@/, "");
   const connected = !!team.instagram_user_id;
   const p = stats?.profile ?? null;
@@ -25,16 +28,18 @@ export default function TeamStats({ team, overview, stats, impact, isLead }: { t
   const ins = stats?.insights ?? null;
 
   return (
-    <section className="card" aria-label={`${areaLabel(team)} team`}>
+    <section className="card min-w-0 p-5" aria-label={`${areaLabel(team)} team`} data-team-card={team.id}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          {p?.pictureUrl && (
+        <div className="flex min-w-0 items-center gap-3">
+          {p?.pictureUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={p.pictureUrl} alt="" className="h-10 w-10 rounded-full object-cover" />
+            <img src={p.pictureUrl} alt="" className="h-12 w-12 shrink-0 rounded-full border border-line object-cover" />
+          ) : (
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gold font-display text-xl font-black text-ink" aria-hidden>{team.name.slice(0, 1).toUpperCase()}</span>
           )}
-          <div>
-            <div className="font-semibold">{areaLabel(team)}</div>
-            {handle ? <a href={`https://www.instagram.com/${handle}/`} target="_blank" rel="noreferrer" className="text-sm text-accent">@{handle}</a> : <span className="text-sm text-muted">No Instagram account on file</span>}
+          <div className="min-w-0">
+            <h2 className="truncate text-lg uppercase leading-tight">{areaLabel(team)}</h2>
+            {handle ? <a href={`https://www.instagram.com/${handle}/`} target="_blank" rel="noreferrer" className="block truncate text-sm font-medium text-accent">@{handle}</a> : <span className="text-sm text-muted">No Instagram account on file</span>}
           </div>
         </div>
         {!connected && (
@@ -49,14 +54,15 @@ export default function TeamStats({ team, overview, stats, impact, isLead }: { t
 
       {p ? (
         <>
-          <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <Stat label="Followers" value={n(p.followers)} />
             <Stat label="Posts" value={n(p.mediaCount)} />
-            <Stat label={`Likes, last ${posts.length}`} value={n(likes)} />
-            <Stat label={`Comments, last ${posts.length}`} value={n(comments)} />
+            <Stat label="Likes" value={n(likes)} />
+            <Stat label="Comments" value={n(comments)} />
           </dl>
+          {posts.length > 0 && <p className="mt-1.5 text-xs text-muted">Likes and comments are for the last {posts.length} posts.</p>}
           {ins && (ins.reach !== null || ins.views !== null) && (
-            <p className="mt-3 text-sm"><b>Last 30 days on Instagram:</b> {n(ins.reach)} accounts reached · {n(ins.views)} views · {n(ins.interactions)} interactions{views !== null ? ` · ${n(views)} views on the last ${Math.min(posts.length, 12)} posts` : ""}</p>
+            <p className="mt-3 text-sm"><b>Last 30 days:</b> {n(ins.reach)} accounts reached · {n(ins.views)} views · {n(ins.interactions)} interactions{views !== null ? ` · ${n(views)} views on the last ${Math.min(posts.length, 12)} posts` : ""}</p>
           )}
         </>
       ) : connected ? (
@@ -64,7 +70,7 @@ export default function TeamStats({ team, overview, stats, impact, isLead }: { t
       ) : null}
 
       {overview && (
-        <p className="mt-3 text-sm"><b>From this site:</b> {overview.uploads_30d} video{overview.uploads_30d === 1 ? "" : "s"} sent to the team in the last 30 days · {overview.posted_30d} posted · {overview.pending} waiting for review · {overview.people} {overview.people === 1 ? "person" : "people"} on the team</p>
+        <p className="mt-3 text-sm" data-from-team><b>From our team:</b> {overview.uploads_30d} video{overview.uploads_30d === 1 ? "" : "s"} sent in the last 30 days · {overview.posted_30d} posted · {overview.pending} waiting for review · {overview.people} {overview.people === 1 ? "person" : "people"} on the team</p>
       )}
 
       {posts.length > 0 && (
@@ -76,8 +82,8 @@ export default function TeamStats({ team, overview, stats, impact, isLead }: { t
                 <a href={m.permalink ?? "#"} target="_blank" rel="noreferrer" className="block">
                   {m.thumbnailUrl
                     // eslint-disable-next-line @next/next/no-img-element
-                    ? <img src={m.thumbnailUrl} alt="" className="aspect-[9/16] w-24 rounded-md bg-line object-cover" />
-                    : <div className="aspect-[9/16] w-24 rounded-md bg-line" />}
+                    ? <img src={m.thumbnailUrl} alt="" className="aspect-[9/16] w-24 rounded-xl bg-line object-cover" />
+                    : <div className="aspect-[9/16] w-24 rounded-xl bg-line" />}
                   <div className="mt-1 truncate">{m.timestamp ? new Date(m.timestamp).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : ""}</div>
                   <div>{n(m.likes)} likes · {n(m.comments)} comments{typeof m.views === "number" ? ` · ${n(m.views)} views` : ""}</div>
                 </a>
@@ -93,15 +99,17 @@ export default function TeamStats({ team, overview, stats, impact, isLead }: { t
           {stats.error && stats.succeeded_at ? ` The last refresh failed: ${stats.error}` : ""}
         </p>
       )}
+
+      {inviteUrl && <InviteLink areaId={team.id} team={team.name} url={inviteUrl} isLead={isLead} />}
     </section>
   );
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg bg-background px-3 py-2">
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="text-xl font-bold">{value}</dd>
+    <div className="rounded-xl border border-line bg-background px-3 py-2.5">
+      <dt className="text-xs font-medium text-muted">{label}</dt>
+      <dd className="font-display text-2xl font-black leading-tight tabular-nums">{value}</dd>
     </div>
   );
 }
