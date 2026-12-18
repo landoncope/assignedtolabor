@@ -5,7 +5,7 @@
  * the file. Pure functions, shared by the server and the browser preview.
  */
 export type Word = { t: string; s: number; e: number };
-/** The headline drawn at the top of the video: a few words. */
+/** The headline drawn at the top of the video, as stored: "top line\nmain title", or one line (src/lib/headline.ts has the parts' own limits). */
 export const MAX_HEADLINE = 60;
 export type Cue = { s: number; e: number; text: string };
 
@@ -15,7 +15,7 @@ export function noSpaces(lang: string | null | undefined): boolean {
   return !!lang && NO_SPACE.test(lang);
 }
 
-/** At most this many characters (two lines at the drawn size: Inter Bold 72 px on a 1080 frame fits about 22 a line) or seconds in one cue. */
+/** At most this many characters (two lines at the drawn size: Montserrat Bold at an em of 55 px on a 1080 frame fits about 22 a line; see CAPTION_SIZE in caption-ass.ts) or seconds in one cue. */
 const MAX_CHARS = 44;
 const MAX_CHARS_CJK = 22;
 const MAX_SECONDS = 3.5;

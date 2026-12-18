@@ -39,8 +39,8 @@ export default async function ReviewVideoPage({ params }: PageProps<"/review/[id
   // be posted, its current cues and headline; for a posted one, only what was drawn into it.
   const cues = v.captions_on && isCueList(v.caption_cues) ? v.caption_cues : [];
   const overlay = v.status === "posted"
-    ? (v.render_meta ? { cues: v.render_meta.cues ? cues : [], headline: v.render_meta.headline ? (v.headline ?? null) : null } : null)
-    : v.status === "rejected" ? null : { cues, headline: (v.headline ?? v.ai_headline ?? "").trim() || null };
+    ? (v.render_meta ? { cues: v.render_meta.cues ? cues : [], headline: v.render_meta.headline ? (v.headline ?? null) : null, lang: v.transcript_language } : null)
+    : v.status === "rejected" ? null : { cues, headline: (v.headline ?? v.ai_headline ?? "").trim() || null, lang: v.transcript_language };
 
   return (
     <>

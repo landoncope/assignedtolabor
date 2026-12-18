@@ -94,7 +94,9 @@ try {
   // The words with their times, the cues made from them, and the headline (2026-11-01).
   const wA = await video(A.id, "transcript_words, caption_cues, ai_headline, headline");
   check("A has the timed words (spacing entries dropped) and cues grouped from them", Array.isArray(wA?.transcript_words) && wA.transcript_words.length === TRANSCRIPT.split(" ").length && wA.transcript_words[0].t === "Kumusta" && Array.isArray(wA.caption_cues) && wA.caption_cues.length >= 3 && wA.caption_cues[0].text.startsWith("Kumusta po.") && wA.caption_cues[0].s < wA.caption_cues[0].e, JSON.stringify({ words: wA?.transcript_words?.length, cues: wA?.caption_cues?.length, first: wA?.caption_cues?.[0] }));
-  check("A has the suggested headline, adopted as the headline", wA?.ai_headline === "Hindi ako nag-iisa" && wA.headline === "Hindi ako nag-iisa");
+  // Two parts since 2026-12-18, stored as "top line\nmain title".
+  const TWO = "Nang mawalan ako ng trabaho\nHindi ako nag-iisa";
+  check("A has the suggested headline in its two parts, adopted as the headline", wA?.ai_headline === TWO && wA.headline === TWO, JSON.stringify(wA?.ai_headline));
   const vC = await video(C.id, "caption_state, caption_error, transcript");
   check("C (purged) is skipped without any request", vC?.caption_state === "skipped" && /no longer stored/.test(vC.caption_error ?? "") && vC.transcript === null, vC?.caption_error);
   let st = await mockState();
@@ -116,9 +118,32 @@ try {
   const runR = await cron([R.id]);
   check("sweep: the old video is retimed and headlined", runR.results.some((r) => r.id === R.id && r.result === "retimed" && /cues/.test(r.detail)) && runR.results.some((r) => r.id === R.id && r.result === "headlined"), JSON.stringify(runR.results));
   const vR = await video(R.id, "transcript, transcript_words, caption_cues, ai_caption, ai_headline, headline, caption_state");
-  check("the old video keeps its caption and gains the words, cues and headline", vR?.ai_caption === "An old caption" && vR.caption_state === "done" && Array.isArray(vR.transcript_words) && vR.transcript_words.length > 10 && Array.isArray(vR.caption_cues) && vR.caption_cues.length >= 3 && vR.ai_headline === "Hindi ako nag-iisa" && vR.headline === "Hindi ako nag-iisa", JSON.stringify({ words: vR?.transcript_words?.length, cues: vR?.caption_cues?.length, headline: vR?.headline }));
+  check("the old video keeps its caption and gains the words, cues and headline", vR?.ai_caption === "An old caption" && vR.caption_state === "done" && Array.isArray(vR.transcript_words) && vR.transcript_words.length > 10 && Array.isArray(vR.caption_cues) && vR.caption_cues.length >= 3 && vR.ai_headline === TWO && vR.headline === TWO, JSON.stringify({ words: vR?.transcript_words?.length, cues: vR?.caption_cues?.length, headline: vR?.headline }));
   check("that cost one transcription", (await mockState()).stt.length === sttBeforeR + 1);
   check("nothing left to do for it", (await cron([R.id])).results.length === 0);
+
+  // Videos captioned before the two-line look (2026-12-18) carry a one-line suggestion. The sweep asks
+  // once more: S still has the suggestion as its headline and follows; T's lead wrote their own, which stays;
+  // U's thought does not split, so it keeps one line. None is asked twice.
+  const old = { script: null, status: "approved", reviewed_by: created.userId, reviewed_at: new Date().toISOString(), transcript: TRANSCRIPT, transcript_language: "tgl", transcript_confidence: 0.9, transcript_words: [{ t: "Kumusta", s: 0.1, e: 0.5 }], caption_cues: [{ s: 0, e: 1, text: "Kumusta" }], ai_caption: "An old caption", ai_summary: "An old summary", caption_state: "done", captioned_at: "2026-12-01T10:00:00Z", ai_headline: "An old one-line headline" };
+  const S = await addVideo({ ...old, headline: "An old one-line headline" });
+  const T = await addVideo({ ...old, headline: "The lead wrote this" });
+  const U = await addVideo({ ...old, headline: null });
+  const dryS = await cron([S.id, T.id, U.id], "&dry=1");
+  check("dry run: the old one-line headlines would be suggested again", [S, T, U].every((x) => dryS.results.some((r) => r.id === x.id && /two lines/.test(r.detail))), JSON.stringify(dryS.results));
+  const claudeBeforeS = (await mockState()).claude.length;
+  const runS = await cron([S.id, T.id]);
+  check("sweep: both are restyled", [S, T].every((x) => runS.results.some((r) => r.id === x.id && r.result === "restyled")), JSON.stringify(runS.results));
+  const vS = await video(S.id, "ai_headline, headline, captioned_at, ai_caption");
+  check("the untouched one gets the two-line headline and keeps its caption", vS?.ai_headline === TWO && vS.headline === TWO && vS.ai_caption === "An old caption" && new Date(vS.captioned_at) >= new Date(ts), JSON.stringify(vS));
+  const vT = await video(T.id, "ai_headline, headline");
+  check("the lead's own headline stays; only the suggestion changes", vT?.ai_headline === TWO && vT.headline === "The lead wrote this", JSON.stringify(vT));
+  await cfg("claude=oneline");
+  const runU = await cron([U.id]);
+  const vU = await video(U.id, "ai_headline, headline");
+  check("a thought that does not split stays one line", runU.results.some((r) => r.id === U.id && r.result === "restyled") && vU?.ai_headline === "Hindi ako nag-iisa" && vU.headline === "Hindi ako nag-iisa", JSON.stringify(vU));
+  check("that cost one draft each and no transcription", (await mockState()).claude.length === claudeBeforeS + 3 && (await mockState()).stt.length === sttBeforeR + 1);
+  check("none is asked twice", (await cron([S.id, T.id, U.id])).results.length === 0);
 
   // The review pages, signed in through the same link our emails use.
   const { data: link, error: lErr } = await db.auth.admin.generateLink({ type: "magiclink", email });

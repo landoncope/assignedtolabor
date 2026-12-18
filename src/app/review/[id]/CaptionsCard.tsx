@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { MAX_HEADLINE, type Cue } from "@/lib/caption-cues";
+import type { Cue } from "@/lib/caption-cues";
+import { cleanHeadline, joinHeadline, MAX_MAIN, MAX_SINGLE, MAX_TOP, parseHeadline } from "@/lib/headline";
 import type { RenderState } from "@/lib/types";
 import { prepareCaptions, saveCaptions } from "../actions";
 
@@ -12,6 +13,8 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).p
  * What the render step draws into the posted video (2026-11-01): the spoken words as
  * captions (on by default), and a headline at the top. The lead reads the words, fixes
  * any the transcription got wrong, and saves; the player on the left then previews them.
+ * The headline has two parts since 2026-12-18 (Travis): a small top line and the large
+ * title under it; a title alone is drawn in the plain bold face.
  */
 export default function CaptionsCard({ videoId, cues, captionsOn, headline, aiHeadline, hasWords, canPrepare, renderState, renderError, disabled, onDirty }: {
   videoId: string; cues: Cue[] | null; captionsOn: boolean; headline: string | null; aiHeadline: string | null; hasWords: boolean; canPrepare: boolean;
@@ -20,17 +23,23 @@ export default function CaptionsCard({ videoId, cues, captionsOn, headline, aiHe
   const router = useRouter();
   const [pending, start] = useTransition();
   const [on, setOn] = useState(captionsOn);
-  const [head, setHead] = useState(headline ?? aiHeadline ?? "");
+  const stored = cleanHeadline(headline ?? aiHeadline ?? "");
+  const suggestion = cleanHeadline(aiHeadline ?? "");
+  const [top, setTop] = useState(parseHeadline(stored).top);
+  const [main, setMain] = useState(parseHeadline(stored).main);
   const [texts, setTexts] = useState((cues ?? []).map((c) => c.text));
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  const dirty = on !== captionsOn || head !== (headline ?? aiHeadline ?? "") || texts.some((t, i) => t !== (cues ?? [])[i]?.text);
+  const typed = joinHeadline(top, main);
+  // With a top line the title is drawn large and has to be short; alone it may run on.
+  const tooLong = !!top.trim() && main.trim().length > MAX_MAIN;
+  const dirty = on !== captionsOn || typed !== stored || texts.some((t, i) => t !== (cues ?? [])[i]?.text);
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
   function save() {
     setError(""); setSaved(false);
     start(async () => {
-      const r = await saveCaptions(videoId, { captionsOn: on, headline: head, texts });
+      const r = await saveCaptions(videoId, { captionsOn: on, headline: typed, texts });
       if ("error" in r) { setError(r.error ?? "Could not save."); return; }
       setSaved(true); router.refresh();
     });
@@ -43,6 +52,8 @@ export default function CaptionsCard({ videoId, cues, captionsOn, headline, aiHe
       router.refresh();
     });
   }
+  const useSuggestion = () => { const p = parseHeadline(suggestion); setTop(p.top); setMain(p.main); };
+  const s = parseHeadline(suggestion);
 
   return (
     <div className="rounded-lg border border-line p-3">
@@ -73,16 +84,26 @@ export default function CaptionsCard({ videoId, cues, captionsOn, headline, aiHe
           <p className="mt-2 text-xs text-muted">The words have not been timed yet; they are prepared when the video is posted.</p>
         )
       )}
-      <label className="mt-3 block">
-        <span className="label">Headline</span>
-        <input className="input" value={head} maxLength={MAX_HEADLINE} placeholder="A few words at the top, or nothing" onChange={(e) => setHead(e.target.value)} disabled={disabled || pending} />
+      <fieldset className="mt-3" data-headline-fields>
+        <legend className="label">Headline</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1 block text-xs text-muted">Top line (small)</span>
+            <input className="input" name="headline_top" value={top} maxLength={MAX_TOP} placeholder="When life feels heavy" onChange={(e) => setTop(e.target.value)} disabled={disabled || pending} />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs text-muted">Title (large)</span>
+            <input className="input" name="headline_main" value={main} maxLength={MAX_SINGLE} placeholder="He carries it" onChange={(e) => setMain(e.target.value)} disabled={disabled || pending} aria-invalid={tooLong} />
+          </label>
+        </div>
         <span className="mt-1 block text-xs text-muted">
-          Drawn at the top for the whole video. Leave it empty for none.
-          {aiHeadline && head !== aiHeadline && <> <button type="button" onClick={() => setHead(aiHeadline)} disabled={disabled || pending} className="underline">Use the suggestion: &ldquo;{aiHeadline}&rdquo;</button></>}
+          Drawn at the top for the whole video, in capitals: the top line small, the title large under it (up to {MAX_MAIN} characters). A title with no top line is drawn in the plain bold face. Leave both empty for none.
+          {suggestion && typed !== suggestion && <> <button type="button" onClick={useSuggestion} disabled={disabled || pending} className="underline" data-use-suggestion>Use the suggestion: &ldquo;{s.top ? `${s.top} / ${s.main}` : s.main}&rdquo;</button></>}
         </span>
-      </label>
+        {tooLong && <span className="mt-1 block text-xs text-danger">The title is too long to draw large under a top line: shorten it to {MAX_MAIN} characters ({main.trim().length} now), or clear the top line.</span>}
+      </fieldset>
       <div className="mt-3 flex items-center gap-3">
-        <button type="button" onClick={save} disabled={disabled || pending || !dirty} className="btn-secondary text-sm">{pending ? "Saving…" : "Save"}</button>
+        <button type="button" onClick={save} disabled={disabled || pending || !dirty || tooLong} className="btn-secondary text-sm">{pending ? "Saving…" : "Save"}</button>
         {dirty && <span className="text-xs text-gold">Unsaved changes</span>}
         {!dirty && saved && <span className="text-xs text-accent">Saved</span>}
       </div>

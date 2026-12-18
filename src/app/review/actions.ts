@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { requireManager } from "@/lib/auth";
-import { isCueList, MAX_HEADLINE, retextCues } from "@/lib/caption-cues";
+import { isCueList, retextCues } from "@/lib/caption-cues";
+import { cleanHeadline } from "@/lib/headline";
 import { captionsConfigured, retimeVideo, RETIME_COLS, type RetimeRow } from "@/lib/captions";
 import { parseCollaborators } from "@/lib/instagram";
 import { MAX_CAPTION, removeConnection, startPublish, type PublishOutcome } from "@/lib/instagram-publish";
@@ -200,7 +201,8 @@ export async function postToInstagram(videoId: string, captionRaw: string, colla
  */
 export async function saveCaptions(videoId: string, input: { captionsOn: boolean; headline: string; texts: string[] }) {
   await requireManager(`/review/${videoId}`);
-  const headline = (input.headline ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_HEADLINE);
+  // "top line\nmain title", or one line; "" is no headline.
+  const headline = cleanHeadline(input.headline ?? "");
   const supabase = await createClient();
   const { data: row, error: readErr } = await supabase.from("videos").select("caption_cues").eq("id", videoId).maybeSingle();
   if (readErr) return { error: readErr.message };
