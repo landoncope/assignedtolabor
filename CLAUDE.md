@@ -1470,7 +1470,10 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     IMPORTRANGE formulas as text, the names the Channel column understands). A
     filled-in copy, exported as Google would, went through the real reader in a dry
     run: six channels matched, "1,128" read as 1128, empty cells left alone.
-  - **Minors: scoped, NOT built.** The design Travis and Landon landed on: the form asks
+  - **Minors: scoped here; BUILT 2026-12-18 with three changes of Travis's** (nobody
+    under 13 at all, a birth date instead of an age bracket, the parent's email
+    collected after the upload; see "Travis's answers of 2026-12-18"). The scope as it
+    stood on 12-09: the design Travis and Landon landed on: the form asks
     age and a parent's email, the parent signs a short release from an email link, the
     video waits until it is signed, and under 13 only if the parent uploads it. What it
     takes. Form: an age step (18 or older / 13 to 17 / under 13; a bracket, not a
@@ -1573,6 +1576,134 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     first; RLS already allowed it, only the button was missing). Not built: a link per
     person (who invited whom), a QR of the link for events, an expiry. Migrations
     `20261218110000_team_invites.sql` and `20261218113000_join_intents.sql`.
+  - **Parental consent for minors: BUILT** (PR #12; Travis's go on the 12-09 scope with
+    three changes: nobody under 13 at all, "even with a parent uploading"; a birth date
+    at every upload; and after a 13 to 17 year old uploads, a message that collects the
+    parent's email "and walks them through talking with their parent so it gets signed
+    faster". His words on the limits: a teen can still lie or give their own address,
+    "but this makes clear what is and isn't allowed and covers us").
+    - **Upload flow** (`src/lib/age.ts`, `UploadFlow.tsx`): a neutral "When were you
+      born?" screen (month, day, year; nothing on it names an age) before the release.
+      An ACCOUNT is asked once and its date stands (a typo is an admin's to fix in
+      `uploader_ages`; a 17-year-old becomes an adult by the calendar); an ANONYMOUS
+      session is asked at every upload (phones get passed around), and the date is
+      declared to the database just before the file goes up. The date is never in the
+      localStorage draft. **Under 13:** a kind stop screen, held on the device for 24
+      hours and on the session for 24 hours, and the database refuses the insert; no
+      birth date is kept. (A visitor with no session yet is held by the device latch
+      only; clearing the browser gets past it.) **13 to 17:** one screen saying a
+      parent has to agree, the release in a minor's wording (asked with EVERY video,
+      never remembered on the profile, so they get the adult wording once at 18), no
+      "collaborate with my personal account" question; then record and send as usual.
+    - **The parent step** (`src/components/ParentAsk.tsx`): on the thank-you screen and
+      on the video's row in My videos until a parent answers: the parent's name and
+      email (the uploader's own address is refused), then how to ask: the words to
+      say, a "Text them" link with those words, a copy button, that the email comes
+      from Assigned To Labor and may be in spam, that it takes a minute. Limits,
+      because this mails an address a stranger typed: 3 sends per video 60 s apart, 6
+      per uploader a day, 30 an hour site-wide; the only text of theirs in the email
+      is the child's first name. Parent emails share Resend's 100-a-day free tier.
+    - **The parent** gets our own email at once (kind `parent_request`, logged with a
+      masked address) with a link to `/parent/<token>`: no account; who sent the video
+      and for which channel, the video (`/api/parent/[token]/playback-url` signs it
+      with the service role once the token checks out), the parent release, a typed
+      full name and a tick, or "I don't agree". The token is an HMAC of a stored nonce
+      with the service-role key and only its hash is stored, so the one reminder (after
+      3 days) carries the same link and a copy of the database opens none; if that key
+      is ever rotated, open links die and the next send issues a new one. **Signed:**
+      name, time, release version, IP and user agent are the record (the page says
+      so); the video joins the review queue (the leads' new-video email counts it only
+      now). **No:** the video is withdrawn like an uploader's own withdrawal, its files
+      deleted at once, the parent's address wiped. **No answer** 14 days after the
+      first email, or 14 days with no parent address given: the same, by the notify
+      sweep (`src/lib/parent-consent-sweep.ts`). A parent can take a yes back from the
+      same link: before the post it withdraws the video, after it it becomes a takedown
+      request to the leads, like the uploader's own. The uploader is emailed on signed,
+      declined, expired and lead-held (`parent_signed` and friends, confirmed addresses
+      only).
+    - **Review side:** waiting videos sit in their own group under the To review list
+      and are not in its count; their page shows the state and has no Approve, no
+      one-tap post, no "I posted it myself". The lock is in four places: the page, the
+      server actions, `startPublish`, and the trigger `videos_minor_lock`
+      (`guard_minor_video`), which refuses approved or posted status or any
+      `publish_state` on a minor's unsigned video FOR EVERY CALLER, the service role
+      and the crons included. The same trigger pins the consent columns for anyone
+      with a user id (they change only inside the `consent_*` functions, which set
+      `app.consent`) and keeps a waiting minor's video from the transcription and AI
+      services by marking `caption_state = 'skipped'` with the reason "Waiting for a
+      parent's permission.", lifted the moment a parent signs. **A lead's door:** "This
+      person looks under 18" on a pending video from someone who gave an adult birth
+      date holds it for a parent and emails the uploader to add a parent's address
+      from My videos; "They are an adult" undoes it (`consent_flag`, `consent_unflag`;
+      a declared minor cannot be un-flagged by a lead).
+    - **Data** (migrations `20261218100000_parent_consent.sql`,
+      `20261218100200_consent_holds_processing.sql`, `20261218100500_require_age.sql`):
+      a birth date is never on a row a browser can read. `uploader_ages` (what a
+      person declared; `blocked_until` for under 13) and `video_consents` (per video:
+      the birth date declared at that upload, which is the "covers us" record, and for
+      a minor the parent's details, token, sends and decision) have RLS on, no
+      policies, and grants revoked from anon and authenticated. The video row carries
+      `minor`, `age_declared_at` (a time, not the date), `parent_consent` (needed,
+      sent, signed, declined, expired), `parent_asked_at`, `parent_signed_name`,
+      `parent_signed_at`, `parent_notified_state`. Functions: `declare_birth_date`,
+      `my_age_status` (any session); `consent_prepare`, `consent_mark_sent`,
+      `consent_sign`, `consent_decline`, `consent_expire` (service role only);
+      `consent_flag`, `consent_unflag` (leads and admins). `guard_video_insert` is
+      security definer now (it reads the caller's declaration) and, since the third
+      migration (applied AFTER the deploy, 2026-12-18), refuses a browser upload with
+      no declared birth date, or an anonymous session's declaration older than six
+      hours ("Reload this page and start again").
+    - **Wording** (`src/lib/release.ts`, `/terms`, `/privacy`, dated 2026-12-18):
+      `RELEASE_VERSION` is 2026-12-18, so everyone is asked once more;
+      `RELEASE_FIRST_ASKED` (2026-12-09) keeps the review page's "sent before the
+      release was asked" line true. The adult release gained a fifth point (everyone
+      who appears is 13 or older; if anyone is under 18 the uploader is their parent
+      or guardian and agrees for them). The parent release is new, and readable
+      without a link at `/parent/release` (for the lawyer; also `/terms#release` and
+      `/terms#parent-release`). Both name the party as "Assigned To Labor (a project
+      of The Holy Rebellion, a 501(c)(3) nonprofit based in Pleasant Grove, Utah)",
+      which is what Travis's own page says (EIN 41-2672221 there); Claude put it in,
+      nobody with legal training has read either release yet, and Travis's lawyer
+      friend is to read both this week.
+    - **The AI lead** skips a video waiting for a parent, is told when a minor's
+      parent has signed or that the uploader gave an adult birth date, and its age
+      criterion is the new rule (nobody under 13 in the video; a speaker of 13 to 17
+      only with a signed parent release; an adult-declared upload whose speaker looks
+      under 18 goes to a person). `REVIEW_CRITERIA_VERSION` 2026-12-18; the advice on
+      the 23 still-pending videos was cleared after the deploy to be made again, the
+      decided ones left as they were.
+    - **Tests:** `scripts/dev/consent-sql-check.sh` (82 rolled-back rule checks with
+      the requirement in place) and `node scripts/dev/consent-check.mjs
+      http://localhost:3003 [dir]` (91 browser checks: an adult, under 13 and the stop
+      that stays, 13 to 17 through the parent's email to the parent's page, agree, no,
+      a yes taken back, the review lock, My videos, the limits, the reminder and the
+      withdrawal, a lead's hold, and an ANONYMOUS session's uploads, stood in for by a
+      throwaway account flagged anonymous in the database, as the lead check does;
+      emails really go, only to Resend's test inbox; `/api/cron/notify?only=<ids>`
+      runs just the consent part for those videos). The scripts that drive the upload
+      flow share `scripts/dev/lib/upload-start.mjs`; four of them had been broken
+      since the release screen of 12-09 and work again. NOT exercised: an anonymous
+      upload through the real captcha (the screens before it were looked at on
+      production: the date step, the stop for a 10-year-old and its hold after a
+      reload, the minor's path up to the release), and nobody has read a parent email
+      in a mail client.
+    - **Known and accepted:** the dashboard's "waiting for review" counts include a
+      video waiting for a parent; `team_overview` and the channel table were left
+      alone.
+  - **The AI lead's criteria: approved.** Travis: "I looked it over and the parameters
+    it's instructed on look good to me. Will be good to get a bit more traffic flowing
+    through there to refine the AI reviewer." It still only recommends; the question
+    of it ever posting stays where it was (after weeks of its answers next to the
+    leads').
+  - **Forms inside the team pages: Travis's go** ("sounds good to me … Go for it").
+    Nothing to build: the five pages have been live since 11-12. What remains is by
+    people: the link in each Instagram bio is changed to assignedtolabor.org/<team> by
+    whoever runs the account, and Gathering Israel has not been heard on it (they run
+    the forms; asked in the WhatsApp chat on 12-09/10).
+  - **A legal entity exists.** His page calls the project one "of The Holy Rebellion —
+    a 501(c)(3) nonprofit based in Pleasant Grove, Utah (EIN 41-2672221)". That is the
+    entity Meta's Business Verification would need (open question 3), should Facebook
+    posting or more than 50 Instagram testers ever be wanted.
 - **One-tap posting, researched 2026-10-03** (primary sources read that day by a
   research agent; notes in the session scratchpad are not kept, so the facts are here):
   - Instagram, with "Instagram API with Instagram Login" (permissions
@@ -1703,6 +1834,9 @@ src/lib/claude.ts           the one Claude client (Anthropic SDK): captions and 
 src/lib/ai-review.ts        the AI lead: criteria, the recommendation call, its sweep, agreement with the leads
 src/lib/impact-sheet.ts     channel figures from a shared sheet of totals (CSV by link), the sync
 src/lib/join-intents.ts     invite links, the email path: which team a typed address was invited to (server only, never an action)
+src/lib/age.ts              the birth date step: the three selects' date, the age band, the device's "under 13" latch
+src/lib/parent-consent.ts   a parent's permission: the link's token, the emails to the parent, the sending limits
+src/lib/parent-consent-sweep.ts  the notify sweep's part: the reminder, the withdrawal after 14 days, the word to the uploader
 src/components/             Nav, VideoRecorder (multi-clip + teleprompter), VideoPlayer (signed URL),
                             InstagramConnections (connect/disconnect a team's account),
                             ChannelOverview (the admins' table of every channel),
@@ -1712,6 +1846,9 @@ src/app/                    / landing, /upload flow, /qr poster, /login, /auth/*
                             /my/videos (my videos, with "remove my video"),
                             /my/profile (name, phone, Instagram handle, mention emails),
                             /join/[code] (a team's invite link),
+                            /parent/[token] (a parent's page for a minor's video) and
+                            /parent/release (the parent release, readable by anyone),
+                            /api/parent/[token]/playback-url,
                             /my/teams (join/start a team), /lead (+/video: team lead
                             application), /review (+/[id], /requests), /admin,
                             /api/videos/[id]/{playback-url,publish-status,render},
@@ -1946,7 +2083,12 @@ redirects to localhost and the sign-in cookie does not follow across hostnames.
   `startPublish` also refuses a video that is not approved. **A new NOT NULL column on
   `videos` needs its default set in `guard_video_insert`, or browser uploads fail** (on
   purpose: a column added later starts closed to uploaders; `ai_review_attempts` was
-  the first). Security-definer
+  the first). Since 2026-12-18 the insert guard is security definer and also reads
+  the caller's declared birth date: none on file (or, for an anonymous session, one
+  older than six hours) and the upload is refused; under 13 is refused; 13 to 17 stamps
+  the row as a minor's waiting for a parent and drops the uploader's Instagram handle
+  (`minor` is the second such NOT NULL column). A third trigger, `videos_minor_lock`,
+  runs after both guards for every caller (see parental consent under Decisions). Security-definer
   functions that change a video on an uploader's behalf (`claim_uploads`,
   `request_video_removal`) set `app.claiming` to pass the update guard.
 - Recorder pipeline (learned the hard way on 2026-09-11 from Landon's iPhone test):
