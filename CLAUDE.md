@@ -1048,7 +1048,11 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
 - **Dashboard (2026-10-30, Travis's request, built the same day; PR #6).** `/my`,
   where sign-in lands, is the dashboard. (Until 2026-12-09 its tab still said "My
   videos" and the list sat at the bottom; Travis then asked for two tabs, and the list
-  is `/my/videos`, which is also all an anonymous session gets.) Signed in, top to
+  is `/my/videos`, which is also all an anonymous session gets.) **Since 2026-12-18 the
+  page follows Travis's sketch** (see "Travis's answers of 2026-12-18" below): a streak
+  card took the place of the goal card with its countdown, the team card and the
+  bulletin board are what a member sees besides it, and "About you" is `/my/profile`.
+  What follows describes the pieces, which are the same ones. Signed in, top to
   bottom:
   - **Your team(s):** for each team the person is on (member or lead), a card with
     what Instagram says about the team's account and what this site knows
@@ -1491,6 +1495,84 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
   - **Fonts for the headline and captions:** yes, easy (`buildAss` in `render.ts`, one
     style each; a font is a file in `assets/fonts` with its licence). Waiting for
     Travis's choices; a per-team look is a small addition.
+- **Travis's answers of 2026-12-18 (PR #11).** He answered the open questions of
+  12-09 and added a sketch of the dashboard, a page whose look to follow, invite links
+  and the fonts. Three pieces of work ran side by side (the main session and two
+  background copies of it, each in a git worktree) and were merged the same day.
+  - **The dashboard after his sketch** (a photo of a notebook page; "unless they are a
+    team lead, this is all they should see"): the streak card on the left, the team
+    card on the right, the bulletin board across the page below (one column on a
+    phone). Nothing else for a member: the goal card, "About you", and the link cards
+    to My videos and Teams are gone from the page (a line of three small links at the
+    foot remains, and name, phone, Instagram handle and the mention-email switch live
+    at `/my/profile`, "Your details"). Leads still get every member's goal and last
+    upload under the three cards, and admins the channel table. Someone on several
+    teams gets the first team beside the streak and the others below, each with its
+    board. "What the channel has led to" stays inside the team card when a team has
+    figures or stories (his November request; none has any yet). The team board is
+    called the **bulletin board** everywhere now, the mention email included.
+  - **The streak** (`uploadStreak` in `src/lib/goals.ts`, `src/app/my/StreakCard.tsx`;
+    his sketch: "6 WEEK STREAK! Current goal: 1x/wk, Change goal"): how many weeks in a
+    row (months, for the two monthly goals) the person met their goal. Counted in whole
+    calendar periods, Monday to Sunday or the calendar month, NOT on the rolling clock
+    the reminder emails use: the one member who had kept a weekly goal for seven weeks
+    had gaps of six to eight days between videos, which a strict seven-day clock would
+    have called broken. The period under way never breaks a streak (there is still
+    time), so the count is the unbroken run of met periods up to the last full one,
+    plus the current one once met. Every video sent counts, whatever became of it. The
+    card says what keeps it going ("A video by Sunday makes it 8 (3 days left)") and
+    when the reminder email comes. It is counted in the viewer's own calendar: the
+    server renders it in UTC and the browser recounts after loading, which only shows
+    for a video sent within hours of a Sunday or a month's end. The reminder emails,
+    the lead's Overdue / Due soon pills and `goal_reminded_for` are unchanged (rolling
+    clock), so a person can be "overdue" on the lead's list while their week is not
+    over; that mismatch is accepted. Gamification was "out" of the MVP in September;
+    this is the first piece of it Travis asked back in.
+  - **The look** follows theholyrebellion.org/assignedtolabor, his landing page for
+    this site ("have claude … follow the design of this page"): cream paper `#f3ead8`,
+    near-black ink `#1c1a17`, cards `#fffaf0` with a `#e2d6bd` line, sky-blue pill
+    buttons `#2f9fd8` with dark text (white fails contrast on it), a darker blue
+    `#1f6f9e` wherever blue is text or a border, gold eyebrows, Archivo (900 for h1,
+    800 for h2 and h3) over Inter, both through `next/font`. It was applied to the
+    tokens in `src/app/globals.css`, so EVERY page changed, not only the dashboard: a
+    cream-and-blue dashboard between navy pages would have looked like two sites, and
+    people now arrive from his page. Two golds: `gold` is a fill and a tint,
+    `gold-ink` (`#80611b`) is gold as text on cream; `text-gold` belongs on dark
+    surfaces only. `card-dark` (cream on ink) is the streak card and the reference
+    page's dark bands. The recorder's dark shell is the same ink. Emails, the social
+    preview image and the browser's theme colour follow. The headings rule is
+    unlayered CSS on purpose (a page's own `font-bold` would otherwise thin them); a
+    heading used as a small label carries the `label` class and keeps the text face.
+    The wheat-sheaf logo is unchanged.
+  - **Invite links** ("a sharable link that had someone create an account and it would
+    automatically assign them to the correct team", for leads "and maybe … any
+    ordinary contributor"). One link per team, `assignedtolabor.org/join/<code>`, shown
+    with Copy (and Share on a phone) at the foot of the team card to EVERYONE on the
+    team; a lead or an admin can reset it, which ends the old link. Whoever opens it
+    and signs in with a real account is on the team at once: no request, no approval
+    (`join_team_by_code`; an anonymous upload session signs in first; a plain join
+    request that was waiting is answered by it, one that also asked to lead stays for
+    an admin). The code lives in `team_invites`, NOT on `areas`, because every visitor
+    can read `areas`; RLS on, no policies; `team_invite_code(aid)` hands it to people
+    on the team, the join page looks it up with the service role. Opening the link
+    changes nothing by itself. Signed out, the page shows the team and the sign-in
+    form; a note on the device (`localStorage`) makes the return from Google join
+    without another tap. **The email path needed more:** the link in Supabase's
+    sign-in email lands on `/my`, not on the page that asked for it, and often in
+    another browser (a mail app's own), which is why the lead application sends its
+    own email. So the invite page notes the typed address before the link goes out
+    (`rememberJoin` -> `team_join_intents`, server only, used for two hours), `/my`
+    sends that person on to the invite page, and they are joined there without a tap.
+    `pendingJoinCode` lives in `src/lib/join-intents.ts` and must never move into a
+    "use server" file: it takes a user id and an address as given. Someone already
+    signed in gets one button, and is asked their name if we have none. Because nobody
+    approves these people: the team's leads (admins when it has none) get an email
+    naming who joined (`team_joined` in the notify sweep, at most one per lead per 30
+    minutes; `area_members.via_invite`, `lead_notified_at`), and a lead can take a
+    member off the team from the members list ("Remove from the team", which asks
+    first; RLS already allowed it, only the button was missing). Not built: a link per
+    person (who invited whom), a QR of the link for events, an expiry. Migrations
+    `20261218110000_team_invites.sql` and `20261218113000_join_intents.sql`.
 - **One-tap posting, researched 2026-10-03** (primary sources read that day by a
   research agent; notes in the session scratchpad are not kept, so the facts are here):
   - Instagram, with "Instagram API with Instagram Login" (permissions
@@ -1620,6 +1702,7 @@ src/lib/release.ts          the release asked before a first video (wording, REL
 src/lib/claude.ts           the one Claude client (Anthropic SDK): captions and the AI lead call through it
 src/lib/ai-review.ts        the AI lead: criteria, the recommendation call, its sweep, agreement with the leads
 src/lib/impact-sheet.ts     channel figures from a shared sheet of totals (CSV by link), the sync
+src/lib/join-intents.ts     invite links, the email path: which team a typed address was invited to (server only, never an action)
 src/components/             Nav, VideoRecorder (multi-clip + teleprompter), VideoPlayer (signed URL),
                             InstagramConnections (connect/disconnect a team's account),
                             ChannelOverview (the admins' table of every channel),
@@ -1627,6 +1710,8 @@ src/components/             Nav, VideoRecorder (multi-clip + teleprompter), Vide
 src/app/                    / landing, /upload flow, /qr poster, /login, /auth/*, /my (the
                             dashboard: team numbers and board, upload goal, the lead's view),
                             /my/videos (my videos, with "remove my video"),
+                            /my/profile (name, phone, Instagram handle, mention emails),
+                            /join/[code] (a team's invite link),
                             /my/teams (join/start a team), /lead (+/video: team lead
                             application), /review (+/[id], /requests), /admin,
                             /api/videos/[id]/{playback-url,publish-status,render},
@@ -1652,7 +1737,9 @@ rolled-back transaction, by setting the JWT claims Postgres sees),
 `scripts/dev/profiles-guard-check.sh` (8), `scripts/dev/dashboard-sql-check.sh`
 (23, same harness), `scripts/dev/render-sql-check.sh` (4),
 `scripts/dev/impact-sql-check.sh` (28), `scripts/dev/videos-guard-check.sh` (17: what
-a browser session may write to `videos`), `scripts/dev/december-sql-check.sh` (30: the
+a browser session may write to `videos`), `scripts/dev/invite-sql-check.sh` (26: who gets a
+team's invite code, joining with it, resetting it), `node scripts/dev/streak-check.mjs` (12: the
+streak rules on a real member's upload dates), `scripts/dev/december-sql-check.sh` (30: the
 release stamp, "remove my video", the team board, the admin-only settings),
 `node scripts/dev/team-page-check.mjs http://localhost:3001 [dir]` (50 browser checks
 of team pages, channel results and the admins' channel overview),
@@ -1661,10 +1748,18 @@ the release and collaborator question in the upload flow, the two tabs, "remove 
 video" both ways, the team board and its mention emails, and the shared sheet, which
 is a CSV server the script runs; build with `IMPACT_SHEET_TEST_HOST=127.0.0.1:3995`
 and no Turnstile key; it uploads through the real flow as a signed-in member, which
-needs no captcha) and
+needs no captcha),
+`node scripts/dev/dashboard-check.mjs http://localhost:3001 [dir]` (46 browser checks of
+the dashboard of 2026-12-18 and the invite links: the three cards and their places on a
+wide screen and a phone, the streak with a goal changed, Your details, what leads and
+admins see besides, the join page signed out, signed in, by email in another browser,
+already on the team and with a dead link, the reset, "remove from the team", the email
+planned for leads; it sends nothing and asks Instagram nothing) and
 `node scripts/dev/lead-flow-check.mjs http://localhost:3001 fake-cam.y4m [dir]` (44
 browser checks of the team lead application; build and start with
-`NEXT_PUBLIC_TURNSTILE_SITE_KEY= NEXT_PUBLIC_SITE_URL=http://localhost:3001`). Their
+`NEXT_PUBLIC_TURNSTILE_SITE_KEY= NEXT_PUBLIC_SITE_URL=http://localhost:3001`; it counts
+"Recent decisions" from what the live data already lists, since a real application was
+declined on 2026-10-03). Their
 trick for a signed-in browser is the one our emails use: `auth.admin.generateLink`
 then `/auth/confirm?token_hash=…`, which is not captcha-protected. Use `localhost`,
 not 127.0.0.1, for anything that follows a redirect from a route handler: `next start`
