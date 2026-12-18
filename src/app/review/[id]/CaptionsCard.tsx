@@ -104,7 +104,7 @@ export default function CaptionsCard({ videoId, cues, captionsOn, headline, aiHe
       </fieldset>
       <div className="mt-3 flex items-center gap-3">
         <button type="button" onClick={save} disabled={disabled || pending || !dirty || tooLong} className="btn-secondary text-sm">{pending ? "Saving…" : "Save"}</button>
-        {dirty && <span className="text-xs text-gold">Unsaved changes</span>}
+        {dirty && <span className="text-xs font-semibold text-gold-ink">Unsaved changes</span>}
         {!dirty && saved && <span className="text-xs text-accent">Saved</span>}
       </div>
       {renderState === "failed" && renderError && <p className="mt-2 text-xs text-danger">The last render failed: {renderError}</p>}
