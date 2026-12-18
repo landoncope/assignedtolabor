@@ -154,7 +154,7 @@ export default async function MyPage({ searchParams }: PageProps<"/my">) {
       <Nav current="my" />
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
         {sp.denied && <p className="mb-4 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">You don&apos;t have access to that page.</p>}
-        {joined && <p className="mb-4 rounded-xl border border-gold/60 bg-gold/15 px-3 py-2 text-sm" data-joined><b>You&rsquo;re on the {joined} team.</b> Welcome! Your team&rsquo;s numbers and its bulletin board are below.</p>}
+        {joined && <p className="mb-4 rounded-xl border border-gold/60 bg-gold/15 px-3 py-2 text-sm" data-joined><b>You&rsquo;re on the {joined} team.</b> Welcome! Your team&rsquo;s numbers and its bulletin board are below.{signedIn && !viewer?.profile.display_name && <> <Link href="/my/profile" className="font-semibold text-accent underline">Add your name</Link> so your team knows who you are.</>}</p>}
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="eyebrow">Assigned To Labor</p>
