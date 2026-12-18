@@ -6,6 +6,11 @@
 //      INSTAGRAM_GRAPH_BASE=http://127.0.0.1:3998 NEXT_PUBLIC_TURNSTILE_SITE_KEY= \
 //      NEXT_PUBLIC_SITE_URL=http://localhost:3001 npx next build && (same env) npx next start -p 3001
 //   3. node scripts/dev/instagram-flow-check.mjs http://localhost:3001 [http://127.0.0.1:3998] [screenshot-dir]
+// The render step transcribes a video that has no timed words, so with the real ElevenLabs key
+// of .env.local the test tone costs a few seconds of transcription. To spend none, also run
+// node scripts/dev/captions-mock.mjs, start the app with ELEVENLABS_BASE=http://127.0.0.1:3997
+// ELEVENLABS_API_KEY=mock-el, and tell the mock every file is silent, as the real service says
+// of the tone: curl 'http://127.0.0.1:3997/__config?stt=empty&keep=1'.
 // Uses the Supabase project in .env.local (the live one): a throwaway admin, a
 // "Klingon" test team, three small videos; everything is deleted at the end.
 import { createClient } from "@supabase/supabase-js";
@@ -91,7 +96,7 @@ try {
   // before; J's headline trips the test hook (RENDER_TEST_HOOKS=1 in the build) so its render fails.
   const WORDS = [["Hook", 0.5, 0.8], ["one,", 0.85, 1.1], ["a", 1.2, 1.3], ["short", 1.35, 1.6], ["word.", 1.62, 1.8], ["Second", 1.9, 2.3], ["line", 2.35, 2.6], ["here.", 2.65, 2.9], ["Third", 3.05, 3.4], ["one.", 3.45, 3.7]].map(([t, s, e]) => ({ t, s, e }));
   const CUES = [{ s: 0.4, e: 1.88, text: "Hook one, a short word." }, { s: 1.9, e: 3.03, text: "Second line here." }, { s: 3.05, e: 3.95, text: "Third one." }];
-  await db.from("videos").update({ transcript: "Hook one, a short word. Second line here. Third one.", transcript_language: "eng", transcript_words: WORDS, caption_cues: CUES, headline: "Mock headline", ai_headline: "Mock headline" }).eq("id", A);
+  await db.from("videos").update({ transcript: "Hook one, a short word. Second line here. Third one.", transcript_language: "eng", transcript_words: WORDS, caption_cues: CUES, headline: "Mock top line\nMock title", ai_headline: "Mock top line\nMock title" }).eq("id", A);
   await db.from("videos").update({ captions_on: false, headline: null }).eq("id", C);
   await db.from("videos").update({ render_state: "skipped" }).eq("id", E);
   await db.from("videos").update({ headline: "RENDERFAIL" }).eq("id", J);
@@ -200,15 +205,30 @@ try {
   const collabBox = page.getByPlaceholder("@username, up to 3");
   check("collaborators box is prefilled with the team's usual", (await collabBox.inputValue()) === "@atl_friend, @second.one", await collabBox.inputValue());
   // The captions card: the words to check, the headline, a fix that must be saved before posting.
-  check("the captions card shows the lines and the headline", (await page.textContent("body")).includes("Check the words (3 lines") && (await page.getByPlaceholder("A few words at the top, or nothing").inputValue()) === "Mock headline");
+  check("the captions card shows the lines and the headline's two parts", (await page.textContent("body")).includes("Check the words (3 lines") && (await page.locator("input[name=headline_top]").inputValue()) === "Mock top line" && (await page.locator("input[name=headline_main]").inputValue()) === "Mock title");
+  // The preview over the player draws the headline as the render will: capitals, the top line in the sans, the title in the Bodoni.
+  const previewLines = await page.waitForFunction(() => { const t = [...document.querySelectorAll("[data-headline] text")]; return t.length === 2 ? t.map((x) => ({ text: x.textContent, font: x.getAttribute("data-line"), size: Number(x.getAttribute("font-size")), y: Number(x.getAttribute("y")), family: getComputedStyle(x).fontFamily })) : null; }, null, { timeout: 20_000 }).then((h) => h.jsonValue(), () => null);
+  check("the preview shows both lines in capitals, the title larger and below", previewLines?.[0]?.text === "MOCK TOP LINE" && previewLines[0].font === "sans" && previewLines[1].text === "MOCK TITLE" && previewLines[1].font === "title" && previewLines[1].size > 1.8 * previewLines[0].size && previewLines[1].y > previewLines[0].y && previewLines[0].family !== previewLines[1].family, JSON.stringify(previewLines));
+  const fontsLoaded = await page.evaluate(async () => { await document.fonts.ready; return [...document.querySelectorAll("[data-headline] text")].map((x) => { const cs = getComputedStyle(x); return document.fonts.check(`${cs.fontWeight} 40px ${cs.fontFamily.split(",")[0]}`); }); });
+  check("the preview's two fonts are loaded in the browser", fontsLoaded.length === 2 && fontsLoaded.every(Boolean), JSON.stringify(fontsLoaded));
+  await page.locator("video").first().screenshot({ path: join(shots, "preview.png") }).catch(() => {});
+  // A title too long to draw large under a top line cannot be saved; a short one can.
+  await page.locator("input[name=headline_main]").fill("This title is far too long to be drawn large");
+  check("a title too long for the large line is refused in place", await page.getByText(/too long to draw large/).isVisible() && await page.getByRole("button", { name: "Save" }).isDisabled());
+  await page.locator("input[name=headline_main]").fill("Fixed title");
   await page.getByText(/^Check the words/).click();
   await page.getByLabel("Caption line 1").fill("Hook one, a fixed word.");
   const noteShown = await page.getByText("Save the captions first").waitFor({ timeout: 5000 }).then(() => true, () => false);
   check("an unsaved fix holds the post button", noteShown && await page.getByRole("button", { name: /Approve and post to @atl_mock_team/ }).isDisabled(), noteShown ? "note shown" : `no note; body: ${(await page.textContent("body")).replace(/\s+/g, " ").slice(0, 300)}`);
   await page.getByRole("button", { name: "Save" }).click();
   await page.getByText("Saved", { exact: true }).waitFor({ timeout: 15_000 });
-  const cuesA = (await video(A, "caption_cues, captions_on, headline")).caption_cues;
+  // Once saved, the preview shows the new title; its numbers (the layout the render will use) say where to look in the rendered frame.
+  const bands = await page.waitForFunction(() => { const t = [...document.querySelectorAll("[data-headline] text")]; return t.length === 2 && t[1].textContent === "FIXED TITLE" ? t.map((x) => { const b = x.getBBox(); return { x0: Math.round(b.x + b.width * 0.05), x1: Math.round(b.x + b.width * 0.95), y1: Math.round(Number(x.getAttribute("y"))) }; }) : null; }, null, { timeout: 20_000 }).then((h) => h.jsonValue(), () => null);
+  check("the preview follows the saved headline", Array.isArray(bands) && bands.length === 2 && bands[1].y1 > bands[0].y1, JSON.stringify(bands));
+  const savedA = await video(A, "caption_cues, captions_on, headline");
+  const cuesA = savedA.caption_cues;
   check("the fixed line is saved with its timing kept", cuesA?.[0]?.text === "Hook one, a fixed word." && cuesA[0].s === 0.4 && cuesA.length === 3, JSON.stringify(cuesA?.[0]));
+  check("the headline is saved as its two parts", savedA.headline === "Mock top line\nFixed title", JSON.stringify(savedA.headline));
   check("the post button is back", !(await page.getByRole("button", { name: /Approve and post to @atl_mock_team/ }).isDisabled()));
   await collabBox.fill("@bad name!");
   await page.getByRole("button", { name: /Approve and post to @atl_mock_team/ }).click();
@@ -237,20 +257,23 @@ try {
   check("mock received the collaborator invites with the container", JSON.stringify(cA?.collaborators) === JSON.stringify(["atl_friend", "second.one"]), JSON.stringify(cA));
   check("posted card names the invitees", (await page.textContent("body")).includes("Collaborator invite sent to @atl_friend, @second.one"));
   // The render: the captions and the headline were drawn into a new file, and that file is what Instagram fetched.
-  check("video A was rendered with its three cues and the headline, in Inter", rA?.render_state === "done" && /-captioned\.mp4$/.test(rA.render_path ?? "") && rA.render_meta?.cues === 3 && rA.render_meta?.headline === true && rA.render_meta?.videoCopied === false && rA.render_meta?.bytes > 1000 && rA.render_meta?.width === 360 && rA.render_meta?.height === 640 && rA.render_meta?.font === "Inter", JSON.stringify(rA?.render_meta));
+  check("video A was rendered with its three cues and the headline, in Montserrat", rA?.render_state === "done" && /-captioned\.mp4$/.test(rA.render_path ?? "") && rA.render_meta?.cues === 3 && rA.render_meta?.headline === true && rA.render_meta?.videoCopied === false && rA.render_meta?.bytes > 1000 && rA.render_meta?.width === 360 && rA.render_meta?.height === 640 && rA.render_meta?.font === "Montserrat" && rA.render_meta?.plan?.preset === "veryfast" && rA.render_meta?.source?.codec === "h264", JSON.stringify(rA?.render_meta));
   check("the loudness was measured and normalised", typeof rA?.render_meta?.loudness?.input === "number" && rA.render_meta.loudness.target === -16, JSON.stringify(rA?.render_meta?.loudness));
   check("Instagram fetched the rendered file, not the original", mockState.fetched.some((f) => /-captioned\.mp4/.test(f.url)), JSON.stringify(mockState.fetched.map((f) => f.url.split("/").pop())));
   check("posted card says the captions and the headline were drawn in", (await page.textContent("body")).includes("The captions and the headline were drawn into the posted video."));
-  // Look at a frame: the caption box and the headline box darken their regions of the test pattern.
+  // Look at a frame: the caption box darkens its region of the test pattern, and the headline's
+  // letters (no box behind them since 2026-12-18) are there in white and cream where the layout puts them.
   const { data: signedA } = await db.storage.from("videos").createSignedUrl(rA.render_path, 600);
   const renderedA = join(tmp, "rendered-a.mp4");
   writeFileSync(renderedA, Buffer.from(await (await fetch(signedA.signedUrl)).arrayBuffer()));
   execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", "2", "-i", file, "-frames:v", "1", join(tmp, "orig.png")]);
   execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", "2", "-i", renderedA, "-frames:v", "1", join(tmp, "rendered.png")]);
   execFileSync("cp", [join(tmp, "rendered.png"), join(shots, "rendered-frame.png")]);
-  const lum = execFileSync("python3", ["-c", "import sys\nfrom PIL import Image, ImageStat\no = Image.open(sys.argv[1]).convert('L'); r = Image.open(sys.argv[2]).convert('L')\nm = lambda i, b: ImageStat.Stat(i.crop(b)).mean[0]\ncap = (90, 490, 270, 520); head = (90, 104, 270, 138)\nprint(round(m(o, cap)), round(m(r, cap)), round(m(o, head)), round(m(r, head)))", join(tmp, "orig.png"), join(tmp, "rendered.png")]).toString().trim().split(" ").map(Number);
+  // The bands come from the preview's own numbers, read after the save: each line's capitals, from 5% to 95% of its width.
+  const lum = execFileSync("python3", ["-c", "import sys, json\nfrom PIL import Image, ImageStat\no = Image.open(sys.argv[1]).convert('L'); r = Image.open(sys.argv[2]).convert('L')\nm = lambda i, b: ImageStat.Stat(i.crop(b)).mean[0]\ncap = (90, 490, 270, 520)\nbright = lambda i, b: sum(1 for p in i.convert('RGB').crop(b).getdata() if min(p) > 205) / max(1, (b[2] - b[0]) * (b[3] - b[1]))\nro = Image.open(sys.argv[1]); rr = Image.open(sys.argv[2])\nout = [round(m(o, cap)), round(m(r, cap))]\nfor b in json.loads(sys.argv[3]):\n    out += [round(100 * bright(ro, tuple(b))), round(100 * bright(rr, tuple(b)))]\nprint(*out)", join(tmp, "orig.png"), join(tmp, "rendered.png"), JSON.stringify((bands ?? []).map((b, i) => [b.x0, b.y1 - (i === 0 ? 11 : 24), b.x1, b.y1 - 1]))]).toString().trim().split(/\s+/).map(Number);
   check("the caption box darkens its region of the frame at 2 s", lum[0] > 30 && lum[1] < 0.8 * lum[0], `original ${lum[0]}, rendered ${lum[1]}`);
-  check("the headline box darkens its region at the top", lum[2] > 30 && lum[3] < 0.8 * lum[2], `original ${lum[2]}, rendered ${lum[3]}`);
+  check("the headline's top line is drawn where the layout puts it", lum.length >= 6 && lum[3] >= lum[2] + 15, `bright pixels in its band: original ${lum[2]}%, rendered ${lum[3]}%`);
+  check("the headline's title is drawn where the layout puts it", lum.length >= 6 && lum[5] >= lum[4] + 15, `bright pixels in its band: original ${lum[4]}%, rendered ${lum[5]}%`);
 
   // A file Instagram refuses: the page says why and offers a retry; the video stays approved.
   await page.goto(`${base}/review/${B}`);

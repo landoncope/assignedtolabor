@@ -4,16 +4,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import ffmpegStatic from "ffmpeg-static";
-import { type Cue, isCueList, noSpaces } from "./caption-cues";
+import { buildAss, captionFont } from "./caption-ass";
+import { type Cue, isCueList } from "./caption-cues";
 import { captionsConfigured, retimeVideo, RETIME_COLS, type RetimeRow } from "./captions";
+import { FONT_METRICS } from "./font-metrics";
+import { cleanHeadline } from "./headline";
 import { justConnected, startPublish, type PublishOutcome } from "./instagram-publish";
-import { renderKey, renderSkipReason, STALE_MINUTES } from "./render-state";
+import { renderKey, renderPlan, renderSkipReason, STALE_MINUTES } from "./render-state";
 import type { RenderMeta, RenderState } from "./types";
 
 /**
  * The render step (2026-11-01): before a one-tap post, the video is re-encoded once with
- * the captions and the headline drawn in (ffmpeg's subtitle renderer, an ASS file, our
- * own fonts) and the loudness brought to what social video sits at, since iPhone browser
+ * the captions and the headline drawn in (ffmpeg's subtitle renderer, the ASS file from
+ * src/lib/caption-ass.ts, our own fonts) and the loudness brought to what social video sits at, since iPhone browser
  * recordings arrive 15 to 25 dB quiet. ffmpeg comes from the ffmpeg-static package
  * (bundled into the Vercel function by next.config.ts); the rendered file goes into the
  * same private bucket next to the original and is what Instagram fetches. Service role.
@@ -23,6 +26,9 @@ export const TARGET_TP = -1.5;
 export const TARGET_LRA = 11;
 const FONTS_DIR = path.join(process.cwd(), "assets", "fonts");
 const TIMEOUT_MS = 700_000;
+/** The render route and the publish cron run for at most 800 s; the whole render has to end inside this, upload included. */
+const BUDGET_MS = 760_000;
+const UPLOAD_ALLOWANCE_MS = 30_000;
 const SIGNED_URL_SECONDS = 2 * 3600;
 
 type Db = SupabaseClient;
@@ -68,7 +74,7 @@ function run(args: string[], timeoutMs = TIMEOUT_MS): Promise<{ code: number | n
   });
 }
 
-export type Probe = { width: number; height: number; fps: number | null; hasAudio: boolean; seconds: number | null };
+export type Probe = { width: number; height: number; fps: number | null; hasAudio: boolean; seconds: number | null; codec: string | null };
 /** Frame size as displayed (rotation applied), frame rate, audio, duration: from ffmpeg's own stream listing. */
 export async function probe(input: string): Promise<Probe> {
   const { stderr } = await run(["-hide_banner", "-i", input], 120_000);
@@ -79,7 +85,8 @@ export async function probe(input: string): Promise<Probe> {
   if (rot && Math.abs(Math.round(Number(rot[1]) / 90) % 2) === 1) [width, height] = [height, width];
   const dur = stderr.match(/Duration: (\d+):(\d+):([\d.]+)/);
   const seconds = dur ? Number(dur[1]) * 3600 + Number(dur[2]) * 60 + Number(dur[3]) : null;
-  return { width, height, fps: video[3] ? Number(video[3]) : null, hasAudio: /Stream #\d+:\d+.*?: Audio: /.test(stderr), seconds };
+  const codec = stderr.match(/Stream #\d+:\d+.*?: Video: ([a-z0-9]+)/)?.[1] ?? null;
+  return { width, height, fps: video[3] ? Number(video[3]) : null, hasAudio: /Stream #\d+:\d+.*?: Audio: /.test(stderr), seconds, codec };
 }
 
 export type Loudness = { input_i: string; input_tp: string; input_lra: string; input_thresh: string; target_offset: string };
@@ -94,55 +101,6 @@ export async function measureLoudness(input: string): Promise<Loudness | null> {
     if (!Number.isFinite(Number(j.input_i)) || Number(j.input_i) < -70) return null; // silence: leave it alone
     return j as Loudness;
   } catch { return null; }
-}
-
-/* ───────────────────────────── the ASS file ───────────────────────────── */
-
-const pad2 = (n: number) => String(n).padStart(2, "0");
-function assTime(s: number): string {
-  const cs = Math.max(0, Math.round(s * 100));
-  return `${Math.floor(cs / 360000)}:${pad2(Math.floor((cs % 360000) / 6000))}:${pad2(Math.floor((cs % 6000) / 100))}.${pad2(cs % 100)}`;
-}
-/** Braces start override tags and a backslash starts an escape in ASS text; neither belongs in a caption. */
-function assText(t: string): string {
-  return t.replace(/[\r\n]+/g, " ").replace(/[{}\\]/g, "").replace(/\s+/g, " ").trim();
-}
-export function fontFor(lang: string | null | undefined): string {
-  return noSpaces(lang) ? "Noto Sans TC" : "Inter";
-}
-
-/**
- * The look Landon chose from seventeen samples (2026-11-01, sample 6): Inter Bold, white
- * on black boxes, captions 72 px with the box ending at 82% of the height, the headline
- * 92 px on a darker box with its top at 15%. The placement comes from a Reel on his
- * iPhone 17 Pro Max: the app scales the frame to the screen's height, the "Reels /
- * Friends" header covers the frame's top 12% and the username row sits below 90%, so
- * the headline clears the header and the captions stay above the username. Sizes follow
- * the frame width, so every clip looks the same. Colours are ASS &HAABBGGRR.
- */
-export function buildAss(cues: Cue[], headline: string | null, width: number, height: number, font: string, seconds: number | null): string {
-  const k = width / 1080;
-  const capSize = Math.round(72 * k), headSize = Math.round(92 * k);
-  const marginLR = Math.round(100 * k), pad = Math.round(18 * k);
-  const capMarginV = Math.round(height * 0.18), headMarginV = Math.round(height * 0.15);
-  const style = (name: string, size: number, text: string, back: string, align: number, marginV: number) =>
-    `Style: ${name},${font},${size},${text},${text},&H00000000,${back},-1,0,0,0,100,100,0,0,4,${pad},0,${align},${marginLR},${marginLR},${marginV},1`;
-  const lines = [
-    "[Script Info]", "ScriptType: v4.00+", `PlayResX: ${width}`, `PlayResY: ${height}`, "ScaledBorderAndShadow: yes", "WrapStyle: 0", "",
-    "[V4+ Styles]",
-    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    style("Caption", capSize, "&H00FFFFFF", "&H80000000", 2, capMarginV),
-    style("Headline", headSize, "&H00FFFFFF", "&H66000000", 8, headMarginV),
-    "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-  ];
-  const end = seconds ? seconds + 1 : 36000;
-  const h = headline ? assText(headline) : "";
-  if (h) lines.push(`Dialogue: 1,${assTime(0)},${assTime(end)},Headline,,0,0,0,,${h}`);
-  for (const c of cues) {
-    const t = assText(c.text);
-    if (t) lines.push(`Dialogue: 0,${assTime(c.s)},${assTime(c.e)},Caption,,0,0,0,,${t}`);
-  }
-  return lines.join("\n") + "\n";
 }
 
 /** A path inside an ffmpeg filter option: backslashes, colons, quotes and commas need escaping. */
@@ -187,23 +145,30 @@ export async function renderVideo(db: Db, videoId: string): Promise<RenderOutcom
         if (r.cues) cues = r.cues; else note = `No captions: ${r.error ?? "no speech was found"}.`;
       } else note = "No captions: transcription is not configured.";
     }
-    const headline = (v.headline ?? "").trim() || null;
+    const headline = cleanHeadline(v.headline) || null;
     const key = renderKey({ caption_cues: cues, captions_on: v.captions_on, headline });
     const { data: signed, error: signErr } = await db.storage.from("videos").createSignedUrl(v.storage_path, SIGNED_URL_SECONDS);
     if (signErr || !signed?.signedUrl) throw new RenderError(`Could not make a link to the file: ${signErr?.message ?? "no URL"}`);
     const input = signed.signedUrl;
     const p = await probe(input);
-    const font = fontFor(v.transcript_language);
+    const font = FONT_METRICS[captionFont(v.transcript_language)].ass;
     const drawing = cues.length > 0 || !!headline;
+    // A video whose render failed before (so far that has meant: ran out of time) is encoded the fastest way.
+    const plan = renderPlan(p, v.duration_seconds, v.render_attempts > 0);
+    // The frame the captions are drawn on: the picture as displayed, scaled down first when the plan says so.
+    const scaled = drawing && !!plan.scaleWidth && plan.scaleWidth < p.width;
+    const width = scaled ? plan.scaleWidth! : p.width;
+    const height = scaled ? Math.round((p.height * width) / p.width / 2) * 2 : p.height;
     const assPath = path.join(dir, "captions.ass");
-    if (drawing) await writeFile(assPath, buildAss(cues, headline, p.width, p.height, font, p.seconds ?? v.duration_seconds), "utf8");
+    if (drawing) await writeFile(assPath, buildAss(cues, headline, width, height, v.transcript_language, p.seconds ?? v.duration_seconds), "utf8");
     const loud = p.hasAudio ? await measureLoudness(input) : null;
     const out = path.join(dir, "out.mp4");
     const args = ["-y", "-hide_banner", "-nostats", "-loglevel", "error", "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn"];
     if (drawing) {
-      args.push("-vf", `subtitles=filename='${filterPath(assPath)}':fontsdir='${filterPath(FONTS_DIR)}'`,
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-pix_fmt", "yuv420p");
-      if (p.fps && p.fps > 60) args.push("-r", "60");
+      const subs = `subtitles=filename='${filterPath(assPath)}':fontsdir='${filterPath(FONTS_DIR)}'`;
+      args.push("-vf", scaled ? `scale=${width}:${height}:flags=bilinear,${subs}` : subs,
+        "-c:v", "libx264", "-preset", plan.preset, "-crf", String(plan.crf), "-profile:v", "high", "-pix_fmt", "yuv420p");
+      if (p.fps && p.fps > plan.maxFps) args.push("-r", String(plan.maxFps));
     } else {
       args.push("-c:v", "copy");
     }
@@ -212,7 +177,8 @@ export async function renderVideo(db: Db, videoId: string): Promise<RenderOutcom
       args.push("-c:a", "aac", "-b:a", "128k", "-ar", "48000");
     }
     args.push("-movflags", "+faststart", "-max_muxing_queue_size", "1024", out);
-    const r = await run(args);
+    // What is left of the function's time, less what the upload needs: a clear failure is better than a function killed mid-way.
+    const r = await run(args, Math.max(60_000, Math.min(TIMEOUT_MS, BUDGET_MS - UPLOAD_ALLOWANCE_MS - (Date.now() - t0))));
     if (r.code !== 0) throw new RenderError(`ffmpeg failed: ${r.stderr.trim().split("\n").filter(Boolean).slice(-2).join(" ") || `exit ${r.code}`}`);
     const bytes = await readFile(out);
     if (bytes.length < 1000) throw new RenderError("ffmpeg produced an empty file");
@@ -221,8 +187,9 @@ export async function renderVideo(db: Db, videoId: string): Promise<RenderOutcom
     if (upErr) throw new RenderError(`Could not store the rendered file: ${upErr.message}`);
     if (v.render_path && v.render_path !== renderPath) await db.storage.from("videos").remove([v.render_path]).catch(() => {});
     const meta: RenderMeta = {
-      cues: cues.length, headline: !!headline, width: p.width, height: p.height, seconds: p.seconds ?? v.duration_seconds, bytes: bytes.length,
-      encodeMs: Date.now() - t0, videoCopied: !drawing, loudness: loud ? { input: Number(loud.input_i), target: TARGET_LUFS } : null, font, ...(note ? { note } : {}),
+      cues: cues.length, headline: !!headline, width, height, seconds: p.seconds ?? v.duration_seconds, bytes: bytes.length,
+      encodeMs: Date.now() - t0, videoCopied: !drawing, loudness: loud ? { input: Number(loud.input_i), target: TARGET_LUFS } : null, font,
+      source: { width: p.width, height: p.height, fps: p.fps, codec: p.codec }, ...(drawing ? { plan: { preset: plan.preset, work: plan.work, why: plan.why } } : {}), ...(note ? { note } : {}),
     };
     await db.from("videos").update({ render_state: "done", render_path: renderPath, render_key: key, render_error: null, render_meta: meta }).eq("id", v.id);
     return { ok: true, meta };

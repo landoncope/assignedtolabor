@@ -4,7 +4,10 @@
 // Point the app at it with ELEVENLABS_BASE and ANTHROPIC_BASE = http://127.0.0.1:3997
 // (and any ELEVENLABS_API_KEY / ANTHROPIC_API_KEY). The transcription HEADs the
 // source_url it is given, like the real service fetching the file. Switches, one-shot
-// unless noted: /__config?stt=quota|fail|empty  /__config?claude=garbage|overloaded
+// unless noted: /__config?stt=quota|fail|empty  /__config?claude=garbage|overloaded|oneline|oldshape
+// (oneline: a headline that did not split, so only headline_main; oldshape: the single "headline" key of before 2026-12-18)
+// A transcription mode given with &keep=1 stays until /__reset: /__config?stt=empty&keep=1 makes every
+// file silent, which is what the real service says of the Instagram flow check's test tone.
 // The AI lead's request (it carries output_config.format) is answered with a canned
 // recommendation: "post" unless /__config?review=person|no|garbage|refusal|overloaded.
 // GET /__state shows what happened; POST /__reset clears it.
@@ -14,8 +17,10 @@ const port = Number(process.argv[2] ?? 3997);
 const TRANSCRIPT = "Kumusta po. Gusto ko lang ibahagi na ang panalangin ang nagbigay sa akin ng kapayapaan nang mawalan ako ng trabaho. Hindi ako nag-iisa. Subukan ninyo ring manalangin ngayong gabi.";
 // Scribe's words with times (2026-11-01): one every 0.3 s, with a spacing entry between, like the real answer.
 const WORDS = TRANSCRIPT.split(" ").flatMap((text, i) => [{ text, start: 0.5 + i * 0.3, end: 0.5 + i * 0.3 + 0.25, type: "word" }, { text: " ", start: 0.75 + i * 0.3, end: 0.8 + i * 0.3, type: "spacing" }]);
+// The headline in its two parts (2026-12-18): a small top line and the large title under it.
+const HEADLINE_TOP = "Nang mawalan ako ng trabaho";
 const HEADLINE = "Hindi ako nag-iisa";
-const state = { stt: [], claude: [], reviews: [], fetched: [], next: { stt: null, claude: null, review: null } };
+const state = { stt: [], claude: [], reviews: [], fetched: [], next: { stt: null, claude: null, review: null }, keep: { stt: null } };
 const REVIEW_KEYS = ["message", "teachings", "respect", "privacy", "promotion", "speaker", "language", "picture", "recording"];
 const REVIEWS = {
   post: { verdict: "post", reason: "She says prayer gave her peace after losing her job and invites viewers to pray tonight.", concerns: [], checks: {} },
@@ -32,9 +37,10 @@ createServer(async (req, res) => {
   const p = url.pathname;
   log(req.method, p);
   if (p === "/__state") return json(res, 200, state);
-  if (p === "/__reset") { state.stt = []; state.claude = []; state.reviews = []; state.fetched = []; state.next = { stt: null, claude: null, review: null }; return json(res, 200, { ok: true }); }
+  if (p === "/__reset") { state.stt = []; state.claude = []; state.reviews = []; state.fetched = []; state.next = { stt: null, claude: null, review: null }; state.keep = { stt: null }; return json(res, 200, { ok: true }); }
   if (p === "/__config") {
-    if (url.searchParams.has("stt")) state.next.stt = url.searchParams.get("stt") || null;
+    if (url.searchParams.has("stt") && url.searchParams.get("keep") === "1") state.keep.stt = url.searchParams.get("stt") || null;
+    else if (url.searchParams.has("stt")) state.next.stt = url.searchParams.get("stt") || null;
     if (url.searchParams.has("claude")) state.next.claude = url.searchParams.get("claude") || null;
     if (url.searchParams.has("review")) state.next.review = url.searchParams.get("review") || null;
     return json(res, 200, state.next);
@@ -45,7 +51,7 @@ createServer(async (req, res) => {
     const body = await readBody(req);
     const call = { model_id: field(body, "model_id"), source_url: field(body, "source_url"), diarize: field(body, "diarize"), tag_audio_events: field(body, "tag_audio_events"), timestamps_granularity: field(body, "timestamps_granularity") };
     state.stt.push(call);
-    const mode = state.next.stt; state.next.stt = null;
+    const mode = state.next.stt ?? state.keep.stt; state.next.stt = null;
     if (mode === "quota") return json(res, 402, { detail: { status: "quota_exceeded", message: "You have exceeded your transcription quota for this period." } });
     if (mode === "fail") return json(res, 422, { detail: [{ loc: ["body", "source_url"], msg: "Could not download the file", type: "value_error" }] });
     if (!call.source_url) return json(res, 422, { detail: [{ loc: ["body"], msg: "Either file or source_url is required", type: "value_error" }] });
@@ -83,7 +89,7 @@ createServer(async (req, res) => {
     if (mode === "overloaded") return json(res, 529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } });
     const text = mode === "garbage"
       ? "I'm sorry, I can't help with that."
-      : JSON.stringify({ caption: "“Hindi ako nag-iisa.” Ibinahagi ni Maria kung paano siya binigyan ng kapayapaan ng panalangin nang mawalan siya ng trabaho. Subukan ninyo ring manalangin ngayong gabi.\n\n#panalangin #pananampalataya #LiwanagNiKristo #Pilipinas", summary: "Maria says prayer gave her peace after losing her job and invites viewers to pray tonight.", headline: HEADLINE });
+      : JSON.stringify({ caption: "“Hindi ako nag-iisa.” Ibinahagi ni Maria kung paano siya binigyan ng kapayapaan ng panalangin nang mawalan siya ng trabaho. Subukan ninyo ring manalangin ngayong gabi.\n\n#panalangin #pananampalataya #LiwanagNiKristo #Pilipinas", summary: "Maria says prayer gave her peace after losing her job and invites viewers to pray tonight.", ...(mode === "oldshape" ? { headline: HEADLINE } : { headline_top: mode === "oneline" ? "" : HEADLINE_TOP, headline_main: HEADLINE }) });
     return json(res, 200, { id: `msg_mock_${state.claude.length}`, type: "message", role: "assistant", model: b.model, content: [{ type: "text", text }], stop_reason: "end_turn", usage: { input_tokens: 900, output_tokens: 120 } });
   }
 

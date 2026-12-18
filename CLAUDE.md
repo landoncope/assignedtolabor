@@ -4,7 +4,7 @@ Owner: Landon Cope (landon@highpsiproducts.com). Product owner: Travis (non-tech
 Claude owns this repo: language, dependencies, architecture, and this file. Keep CLAUDE.md
 current whenever a decision is made or reversed. Dates below are absolute (YYYY-MM-DD).
 
-## Status (2026-12-09)
+## Status (2026-12-18)
 
 **MVP is live in production at https://assignedtolabor.org.** Landon and Travis are
 admins and are testing. Working and verified: anonymous upload with portrait 9:16
@@ -106,8 +106,21 @@ and channel figures read from a shared sheet of totals. Scoped and not built: pa
 consent for minors. And, found on the way and fixed first: any session could have put a
 video on a team's Instagram without review (see "A video row from a browser" under Data
 model). See the 2026-12-09 bullet below and the Decisions of that date.
+**2026-12-18: Travis's answers, and what was built on them.** He answered the questions
+of 12-09 (the AI lead's criteria look good; go on parental consent, with three changes;
+the fonts; go on the form pages) and added a sketch of the dashboard, a page whose look
+to follow, and invite links. Shipped the same day in three pull requests: the dashboard
+after his sketch with a streak, the look of theholyrebellion.org/assignedtolabor across
+the whole site, and team invite links (PR #11); parental consent for ages 13 to 17, a
+birth date at every upload and nobody under 13 (PR #12); the two-font headline and the
+caption font, with open-licensed stand-ins for the paid fonts he named (PR #13). Seen on
+the way: Spanish, Philippines and Slovak lost their Instagram connections on 12-15 and
+12-16 (English too, and reconnected the same day; Taiwan has been out since 11-07), so
+English is the only channel connected; and two approved, unposted English videos from
+October show children. See the 2026-12-18 bullet below and "Travis's answers of
+2026-12-18" under Decisions.
 
-### Where we paused (2026-12-09: Travis's December list is live; waiting on his answers about the AI lead's criteria, minors, fonts and the release wording, and on Gathering Israel filling a sheet of totals)
+### Where we paused (2026-12-18: Travis's answers are built and live; waiting on his lawyer's read of the two releases, three channels reconnecting to Instagram, the first real post with the new headline, and Gathering Israel's sheet of totals)
 
 Nothing is half-built. Pick up here.
 
@@ -485,6 +498,56 @@ Nothing is half-built. Pick up here.
   their tester invites and connecting, the "ASL" request under Team requests, the two
   test Reels on @landon_cope, ensembleenchrist1 on the Meta app's roles, one stray test
   clip in the bucket, PR #5.
+
+- **2026-12-18, Travis's answers (everything built is under Decisions; this is what is
+  waiting on whom).**
+  - **Travis's lawyer friend** reads the terms and the parent release this week:
+    assignedtolabor.org/terms and assignedtolabor.org/parent/release. Points for him
+    that Claude decided alone: both releases name "Assigned To Labor (a project of The
+    Holy Rebellion, a 501(c)(3) nonprofit based in Pleasant Grove, Utah)" as the party,
+    taken from Travis's page; the record of a parent's yes is a typed name, the time,
+    the release version, the IP address and the browser; a parent can take a yes back;
+    whether a typed name is enough where the channels are (the EU's age of consent for
+    data is 16 in Slovakia).
+  - **Three channels to reconnect.** Instagram ended the connections of Spanish
+    (12-15 23:20 UTC), Slovak and Philippines (12-16 19:20 UTC), each "password
+    changed or session ended for security reasons"; English went at 12-15 22:25 and was
+    reconnected the same day; Taiwan has been out since 11-07. Every lead was emailed
+    at the time. The same thing happened on 10-27/30, so it is about monthly and hits
+    the accounts together: a password change, "log out of all devices" in Accounts
+    Center, or Instagram's own sweep. Nothing to build; Landon told Travis.
+  - **Two approved English videos from 10-12 show children**, found when the fonts
+    work drew samples: 0bc55a14 (a small child, 7 s, no name) and 0e6f73e1 ("Paisley",
+    looks about twelve to fourteen). Neither is posted; the AI lead says "person" on
+    both. Under the rule of this date the first should be marked not selected and the
+    second needs a parent (move it back to pending, then "This person looks under 18").
+    Nothing was changed by Claude: they are the English leads' to decide. Told Travis.
+  - **The first real post with the new headline** is the English team's next one-tap
+    post: how it reads on a phone, and how long the render takes with the new encode
+    plan (`render_meta` says which plan ran). Rebekah's 110 s clip 931196bf can be
+    tried again from its review page.
+  - **Not exercised by a person yet:** an upload through the real captcha now that the
+    database wants a birth date (an anonymous session's upload was driven locally with
+    a stand-in for the captcha, and the screens before the captcha were looked at on
+    production); a parent email opened in a real mail client; an invite link opened
+    from a real phone through Google.
+  - **By people, whenever:** the link in each Instagram bio changed to
+    assignedtolabor.org/<team> (Travis's go; Gathering Israel not heard on it); licences
+    if Travis wants the exact fonts; Gathering Israel's sheet of totals; and the loose
+    ends of 11-12 and 12-09 (the French and Swahili tester invites, the two test Reels
+    on @landon_cope, ensembleenchrist1 on the Meta app's roles, one stray test clip,
+    PR #5). The "ASL" request under Team requests was declined on 12-15 by an admin
+    (his page lists ASL as "team forming").
+  - **How the day was worked, for next time:** three streams at once, the main session
+    and two background copies of it, each in its own git worktree with its own port and
+    its own migration timestamps, forbidden from editing CLAUDE.md and from each
+    other's files; migrations applied with psql plus `supabase migration repair`
+    because `db push` refuses when another branch's migration is already applied. It
+    worked: one small merge conflict set. Two traps: the Mac sleeps at night and a
+    browser check then dies with a launch timeout or "fetch failed" (run long checks
+    under `caffeinate -dimsu`), and zsh does not split an unquoted variable, so
+    `env $E npx next build` sets ONE variable and the build runs without the mock
+    settings (export them in a subshell instead).
 
 ### After the 2026-09-19 event (do these, then delete this list)
 
@@ -1169,7 +1232,9 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     binary and `assets/fonts/**` into the render route and the publish cron with
     `outputFileTracingIncludes`; if the deploy loses the mode bit the binary is copied
     to /tmp and made executable). The captions are an ASS file (`buildAss`: PlayRes =
-    the frame as displayed, rotation applied; style Caption: Inter Bold 72 px on a
+    the frame as displayed, rotation applied; (the fonts and the headline's look below
+    are those of 2026-11-01; since 2026-12-18 they are Montserrat Bold and a two-font
+    headline with no box, see "Travis's answers of 2026-12-18") style Caption: Inter Bold 72 px on a
     1080 px wide frame, white, BorderStyle 4 box at 50% black, bottom edge at 82% of
     the height; style Headline: 92 px, white on a 60% black box, top edge at 15%.
     The placement was measured on the first Reel on a phone (Landon's iPhone 17 Pro
@@ -1496,9 +1561,10 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     16 in Slovakia). /terms has said since September that a parent must agree for
     anyone under 18; nothing has ever asked.
   - **Fonts for the headline and captions:** yes, easy (`buildAss` in `render.ts`, one
-    style each; a font is a file in `assets/fonts` with its licence). Waiting for
-    Travis's choices; a per-team look is a small addition.
-- **Travis's answers of 2026-12-18 (PR #11).** He answered the open questions of
+    style each; a font is a file in `assets/fonts` with its licence). Travis chose on
+    2026-12-18 and it is built (see "Travis's answers of 2026-12-18"); a per-team look
+    is still a small addition.
+- **Travis's answers of 2026-12-18 (PRs #11, #12 and #13).** He answered the open questions of
   12-09 and added a sketch of the dashboard, a page whose look to follow, invite links
   and the fonts. Three pieces of work ran side by side (the main session and two
   background copies of it, each in a git worktree) and were merged the same day.
@@ -1690,6 +1756,75 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
     - **Known and accepted:** the dashboard's "waiting for review" counts include a
       video waiting for a parent; `team_overview` and the channel table were left
       alone.
+  - **The headline in two fonts, and the caption font: BUILT** (PR #13). Travis sent a
+    picture ("IF YOU'RE FUNNY LIKE" small over "TOM HOLLAND" large): "The headline uses
+    two distinct fonts: Gotham Bold for the top line, paired with Bodoni Poster
+    Compressed for the main title … For captions, let's use the Gotham Bold font", and
+    if the AI could not write headlines that suit two fonts, "just go with the Gotham
+    Bold title line".
+    - **Both named fonts are paid ones**, and a desktop licence does not cover drawing
+      them into video on a server. What ships is the closest open-licensed pair (SIL
+      OFL, files and licences in `assets/fonts`): **Montserrat Bold** for the top line
+      and the captions, **Bodoni Moda Black** at its natural width for the title (the
+      nearest of nine tried through the real pipeline; his sample is about as wide as
+      it is unsqueezed). Inter Bold is gone. Both cover Slovak, Spanish, French, Tagalog
+      and Swahili; Chinese, Japanese and Korean still use Noto Sans TC Bold. The files
+      came out of the `@expo-google-fonts` npm packages (`npm pack`, no dependency
+      added). With licences for the real fonts it is a swap of two files, then `node
+      scripts/dev/font-metrics.mjs`.
+    - **The headline as data:** `videos.headline` and `ai_headline` hold "top
+      line\nmain title". ONE line is a title on its own, drawn in the bold sans: that
+      is his fallback and what every headline stored before is. Limits: top line 32
+      characters, title 24, a lone title 60. Claude's draft answers `headline_top` and
+      `headline_main`; on 12 real transcripts they read well in English, French,
+      Spanish and Tagalog, so the two-part headline is the default. The review page's
+      Headline box is two boxes with "Use the suggestion". The caption sweep's new
+      "restyled" branch asks once more for pending and approved videos captioned
+      before `HEADLINE_STYLE_SINCE` (2026-12-18T07:00Z) and leaves a headline a lead
+      wrote or cleared alone. The answer parser takes the last readable JSON object
+      (the real API once sent the object, a remark, and the object again).
+    - **The look** (`src/lib/headline.ts`, shared by the render and the preview, with
+      glyph widths in the generated `src/lib/font-metrics.ts`; the ASS builder moved to
+      `src/lib/caption-ass.ts`): on a 1080 x 1920 frame the capitals start at 15% of
+      the height as before, the text is at most 880 px wide and the block at most
+      16.5% of the frame tall (real samples ran 7% to 14%). Top line white, em 40 to
+      54 px, sized to the title's width. Title cream `#F4EEDF`, one line up to em 176,
+      two lines at em 124 or less only when one line would fall under em 100 (about 13
+      characters). No box: a tight dark edge plus a wide faint cloud, legible on a
+      white wall and under a ceiling light. Shown for the whole clip
+      (`HEADLINE_SECONDS` null; set it to show the title for the first seconds only).
+      Captions keep their half-black box and place; Montserrat Bold at ASS size 86
+      (libass sizes by line box, so that is an em of 55 px against Inter's 59.5) wraps
+      a stored cue to a third line 2.6% of the time, against 2.4% before.
+      `RENDER_VERSION` 5: files rendered with the old look render again at their next
+      post. The preview on the review page loads the same font files in the browser.
+    - **The render that ran out of time** (931196bf, English, Rebekah's 110 s clip,
+      "ffmpeg took longer than 12 minutes" on 12-09): an HEVC file written by an
+      editing app, 1080x1920 at 30 fps, 146 MB; the encode itself hit its 700 s limit,
+      under 5 frames a second on Vercel where November's H.264 renders ran at 14 to
+      17. Not the network. Now there is an encode plan (`renderPlan`): as before for
+      short clips, then a 30 fps cap, then x264 ultrafast, then ultrafast at 720 wide
+      for the longest; a video whose render failed before gets the last step. On that
+      clip locally, one thread: 86.6 s the old way, 45.8 s planned. Whether 1.9 times
+      is enough on Vercel is NOT proven; "Post the original file instead" remains, and
+      two vCPU for the functions (Landon: "not now", 11-12) plus `RENDER_SPEED=2` is
+      the real cure. `RENDER_MAX_SECONDS` is 3 minutes now, down from 12, which no
+      render could have met: a longer video posts without drawn captions (one is
+      waiting, a 369 s Spanish video). Also fixed: the render key depended on the
+      field order of a cue, which the database returns reordered, so a file rendered
+      from freshly timed words looked stale and the post waited for a second render.
+      `render_meta` records the source's fps and codec and the plan chosen.
+    - **Samples** on eight real clips, not posted: `~/Downloads/atl-headline-sample/`
+      (frames, ten-second excerpts, the nine title fonts on his own words, a README).
+    - **Tests:** `node scripts/dev/headline-check.mjs` (59: the layout rules, pixels
+      drawn by ffmpeg measured against the layout, the stored form of Claude's answer,
+      the encode plan); the Instagram flow check is 103 and the captions check 83; the
+      captions mock takes `stt=empty&keep=1` (the flow check then spends no ElevenLabs
+      time) and `claude=oneline|oldshape`. NOT seen yet: the look on a real post on a
+      phone, and a render with the new plan on Vercel.
+    - **Known:** a full-width caption line can reach under where the like buttons are
+      estimated to sit (the same geometry as before); Turbopack warns that `spawn` in
+      `render.ts` traces the whole project into the function (as before).
   - **The AI lead's criteria: approved.** Travis: "I looked it over and the parameters
     it's instructed on look good to me. Will be good to get a bit more traffic flowing
     through there to refine the AI reviewer." It still only recommends; the question
@@ -1770,7 +1905,9 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
    Spain), which language routing cannot tell apart today? Should people who finish
    part 1 but not the video get a reminder email?
 3. One-tap posting (asked 2026-10-03). ANSWERED: the Meta developer app is Landon's,
-   created from his personal Facebook account. STILL OPEN: is there a legal entity that
+   created from his personal Facebook account. (2026-12-18: there is an entity, The Holy
+   Rebellion, a 501(c)(3) in Pleasant Grove, Utah, EIN 41-2672221 per Travis's page; nobody
+   has tried Meta's verification with it.) STILL OPEN: is there a legal entity that
    can pass Meta's Business Verification (Facebook needs it; Instagram for our own
    accounts may not, see "Where we paused"); is every team's Instagram a public
    professional account, and what are the handles (only Philippines has one on file);
@@ -1783,14 +1920,20 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
    they write the baptism stories, and Landon is in the WhatsApp chat with them. STILL
    OPEN: the sheet of totals itself (asked of them 2026-12-09), and whether the forms
    may show inside assignedtolabor.org/<team> and the bios point there.
-5. The AI lead (asked 2026-12-09): Travis's edits to the nine criteria; after a few
-   weeks of its answers beside the leads', whether and for which teams it may post.
-6. Minors (asked 2026-12-09): his go on the parental-consent design as scoped; who
+5. The AI lead (asked 2026-12-09). ANSWERED 2026-12-18: the criteria "look good to
+   me". STILL OPEN: after a few weeks of its answers beside the leads', whether and for
+   which teams it may post.
+6. Minors. ANSWERED and built 2026-12-18 (nobody under 13; 13 to 17 with a parent's
+   signed release; a birth date at every upload). STILL OPEN: the lawyer's read of both
+   releases, and the two October videos of children (see "Where we paused"). As asked
+   on 2026-12-09: his go on the parental-consent design as scoped; who
    reads the wording of the two releases; whether a lawyer or the Church's own youth
    guidelines change anything; what to do about videos of minors already posted, if
    there are any (only the leads would know).
-7. Captions (asked 2026-12-09): the font and style he wants for the headline and the
-   captions, and whether every channel shares one look.
+7. Captions. ANSWERED 2026-12-18: Gotham Bold over Bodoni Poster Compressed for the
+   headline, Gotham Bold for the captions; built with the closest open-licensed fonts.
+   STILL OPEN: whether he wants to buy licences for the exact fonts; every channel
+   shares the one look until someone asks otherwise.
 
 ## Codebase
 
@@ -1825,7 +1968,10 @@ src/lib/instagram-stats.ts  the team's Instagram numbers for the dashboard, cach
 src/lib/caption-cues.ts     timed words -> caption cues, the preview's cueAt, the lead's edits (pure, shared)
 src/lib/render-state.ts     renderKey / renderCurrent / renderSkipReason: the publish flow's view of the render step
 src/lib/render.ts           the render step: ffmpeg (ffmpeg-static) draws the ASS captions and headline, normalises loudness
-assets/fonts/               Noto Sans Bold and Noto Sans TC Bold (OFL) for the captions, traced into the render functions
+src/lib/headline.ts         the two-part headline: its stored form, limits and layout (shared by the render and the preview)
+src/lib/caption-ass.ts      the ASS file ffmpeg draws: caption and headline styles
+src/lib/font-metrics.ts     glyph widths of the fonts below (generated by scripts/dev/font-metrics.mjs)
+assets/fonts/               Montserrat Bold, Bodoni Moda Black and Noto Sans TC Bold (OFL), traced into the render functions
 src/lib/team-page.ts        a team's page address (slug rules, reserved words) and its form link (resolve, embed or forward)
 src/lib/impact.ts           what a channel has led to: the three figures, growth, the sentence for emails, loadImpact
 src/lib/channel-overview.ts every channel at a glance for admins: members, followers, last post, posts in 7 and 30 days
