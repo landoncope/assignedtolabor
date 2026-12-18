@@ -75,6 +75,7 @@ try {
   const loner = await person("loner", { display_name: "Lon Loner" });
   const newcomer = await person("newcomer"); // arrives through the invite link, signed out
   const walkin = await person("walkin"); // already signed in when they open the link, no name yet
+  const mailer = await person("mailer", { display_name: "Mel Mailer" }); // asks for a sign-in link by email and opens it in another browser
   const { data: area, error: aErr } = await db.from("areas").insert({ name: TEAM, language: "Klingon", is_active: true, sort_order: 999, instagram_handle: "atl_dash_check", instagram_user_id: "mock-ig-user" }).select("id").single();
   if (aErr) throw new Error(aErr.message);
   created.areaIds.push(area.id);
@@ -201,10 +202,34 @@ try {
   check("a link that is not a live one says so and changes nothing", /This link no longer works/i.test(await wp.locator("main").innerText()));
   await wp.context().close();
 
+  // By email, in another browser: the invite page notes the address, the dashboard sends them on
+  const mctx = await browser.newContext({ userAgent: UA, ...PHONE });
+  const mpage = await mctx.newPage();
+  await mpage.goto(inviteUrl);
+  await mpage.locator('input[type="email"]').fill(mailer.email.toUpperCase());
+  await mpage.getByRole("button", { name: "Email me a sign-in link" }).click();
+  // (Supabase refuses the link itself here: a script cannot pass the captcha. The note is made before that.)
+  const noted = await until(async () => ((await db.from("team_join_intents").select("area_id").eq("email", mailer.email)).data ?? [])[0]);
+  check("asking for a sign-in link on the invite page notes that the address was invited to this team", noted?.area_id === area.id);
+  await mctx.close();
+  const elsewhere = await browser.newContext({ userAgent: UA, ...PHONE }); // the mail app's browser: nothing remembered here
+  const ep = await elsewhere.newPage();
+  ep.on("pageerror", (err) => console.log(`      page error: ${err.message}`));
+  await ep.goto(await confirmUrl(mailer.email, "/my"));
+  await ep.waitForURL(/\/my\?joined=/, { timeout: 30_000 });
+  const mrow = (await db.from("area_members").select("via_invite").eq("area_id", area.id).eq("user_id", mailer.id).maybeSingle()).data;
+  check("the sign-in link, opened in another browser, lands on the dashboard and they are on the team", mrow?.via_invite === true && (await ep.locator("[data-joined]").count()) === 1);
+  check("the note is gone once used", ((await db.from("team_join_intents").select("area_id").eq("email", mailer.email)).data ?? []).length === 0);
+  await ep.goto(`${base}/my`);
+  check("and the dashboard opens as usual afterwards", new URL(ep.url()).pathname === "/my" && (await ep.locator("[data-streak]").count()) === 1);
+  await elsewhere.close();
+  const junk = await fetch(`${base}/join/${code}`, { method: "POST", headers: { "next-action": "0000", "content-type": "text/plain" }, body: "[]" }).catch(() => null);
+  check("the lookup of pending invites is not something a browser can call", !junk || junk.status >= 400 || !(await junk.text()).includes(code));
+
   // The leads are told who joined (asked for the plan only: nothing is sent)
   const plan = await notifyPlan();
   const told = plan.filter((p) => p.kind === "team_joined" && p.to === lead.email);
-  check("the notify sweep plans one email to the lead naming the two who joined", told.length === 1 && /2 people joined/.test(told[0].subject), JSON.stringify(told));
+  check("the notify sweep plans one email to the lead naming the three who joined", told.length === 1 && /3 people joined/.test(told[0].subject), JSON.stringify(told));
   check("and none for members who were added the old way", !plan.some((p) => p.kind === "team_joined" && p.to !== lead.email && p.subject.includes(TEAM)));
 
   /* ───── the lead: members, removing one, resetting the link ───── */

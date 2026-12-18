@@ -4,6 +4,7 @@ import Mark from "@/components/Mark";
 import { getViewer } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import LoginForm from "../../login/LoginForm";
+import { pendingJoinCode } from "@/lib/join-intents";
 import { JoinIntent, JoinNow } from "./JoinClient";
 
 export const metadata: Metadata = { title: "Join the team", robots: { index: false, follow: false } };
@@ -29,9 +30,12 @@ export default async function JoinPage({ params }: PageProps<"/join/[code]">) {
   const viewer = await getViewer();
   const signedIn = !!viewer && !viewer.isAnonymous;
   let already = false;
+  // Did this person ask for their sign-in link from this team's invite page? Then they are joined without another tap.
+  let invited = false;
   if (team && signedIn && viewer) {
     const { count } = await createAdminClient().from("area_members").select("area_id", { count: "exact", head: true }).eq("area_id", team.id).eq("user_id", viewer.userId);
     already = (count ?? 0) > 0;
+    if (!already) invited = (await pendingJoinCode(viewer.userId, viewer.email, team.id)) === code;
   }
   const handle = (team?.instagram_handle ?? "").replace(/^@/, "");
 
@@ -63,12 +67,12 @@ export default async function JoinPage({ params }: PageProps<"/join/[code]">) {
               <Link href="/my" className="btn-primary mt-4 py-3 text-base">Open your dashboard</Link>
             </>
           ) : signedIn && viewer ? (
-            <JoinNow code={code} team={team.name} askName={!viewer.profile.display_name} />
+            <JoinNow code={code} team={team.name} askName={!viewer.profile.display_name} invited={invited} />
           ) : (
             <>
               <JoinIntent code={code} />
               <p className="mt-6 text-sm font-semibold">Create your account, or sign in, and you&rsquo;re on the team.</p>
-              <LoginForm next={`/join/${code}`} />
+              <LoginForm next={`/join/${code}`} joinCode={code} />
               <p className="mt-4 text-xs text-muted">By joining you agree to our <Link href="/terms" className="underline">terms</Link> and <Link href="/privacy" className="underline">privacy notice</Link>. Your team and its lead will see your name.</p>
             </>
           )}

@@ -11,6 +11,7 @@ import { loadImpact, type ImpactView } from "@/lib/impact";
 import { statsForDashboard, type StatsRow } from "@/lib/instagram-stats";
 import { LEAD_STATUS_LABEL, type LeadApplication } from "@/lib/lead";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { pendingJoinCode } from "@/lib/join-intents";
 import { createClient } from "@/lib/supabase/server";
 import { AREA_SUMMARY_COLS, type AreaSummary, type TeamPost, type VideoStatus } from "@/lib/types";
 import ClaimCard, { type Claimable } from "./ClaimCard";
@@ -43,6 +44,11 @@ export default async function MyPage({ searchParams }: PageProps<"/my">) {
   const supabase = await createClient();
   const signedIn = !!viewer && !viewer.isAnonymous;
   if (viewer?.isAnonymous) redirect("/my/videos");
+  // Someone who asked for a sign-in link on a team's invite page lands here from the email, perhaps in another browser: send them on to finish joining.
+  if (signedIn && viewer && !sp.joined) {
+    const invite = await pendingJoinCode(viewer.userId, viewer.email);
+    if (invite) redirect(`/join/${invite}`);
+  }
   const { data } = await supabase
     .from("videos")
     .select("id, status, created_at")
