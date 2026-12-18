@@ -151,7 +151,12 @@ export type AiCheck = "ok" | "concern" | "unknown";
 export type AiReview = { verdict: AiVerdict; reason: string; concerns: string[]; checks: Record<string, AiCheck>; model: string; saw: number; criteria: string };
 export type PublishState = "queued" | "processing" | "published" | "failed";
 export type RenderState = "queued" | "rendering" | "done" | "failed" | "skipped";
-export type RenderMeta = { cues: number; headline: boolean; width: number; height: number; seconds: number | null; bytes: number; encodeMs: number; videoCopied: boolean; loudness: { input: number | null; target: number } | null; font: string; note?: string };
+export type RenderMeta = {
+  cues: number; headline: boolean; width: number; height: number; seconds: number | null; bytes: number; encodeMs: number; videoCopied: boolean; loudness: { input: number | null; target: number } | null; font: string; note?: string;
+  /** Since 2026-12-18: what the file was (to read a slow render by) and how the encode was chosen (renderPlan in src/lib/render.ts). */
+  source?: { width: number; height: number; fps: number | null; codec: string | null };
+  plan?: { preset: string; work: number; why: string };
+};
 export type CaptionState = "done" | "failed" | "skipped";
 
 export type AreaSummary = Pick<Area, "id" | "name" | "language" | "instagram_handle" | "instagram_user_id" | "instagram_connected_at" | "instagram_lost_at" | "instagram_lost_reason" | "instagram_collaborators" | "slug" | "referral_form_url">;

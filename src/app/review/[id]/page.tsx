@@ -46,8 +46,8 @@ export default async function ReviewVideoPage({ params }: PageProps<"/review/[id
   const leadHeld = !!(consentRow as { flagged_at: string | null } | null)?.flagged_at;
   const who = leadHeld ? "A team lead thinks this person may be under 18." : "Aged 13 to 17.";
   const overlay = v.status === "posted"
-    ? (v.render_meta ? { cues: v.render_meta.cues ? cues : [], headline: v.render_meta.headline ? (v.headline ?? null) : null } : null)
-    : v.status === "rejected" ? null : { cues, headline: (v.headline ?? v.ai_headline ?? "").trim() || null };
+    ? (v.render_meta ? { cues: v.render_meta.cues ? cues : [], headline: v.render_meta.headline ? (v.headline ?? null) : null, lang: v.transcript_language } : null)
+    : v.status === "rejected" ? null : { cues, headline: (v.headline ?? v.ai_headline ?? "").trim() || null, lang: v.transcript_language };
 
   return (
     <>
