@@ -8,8 +8,9 @@
 //      && (same env) npx next start -p 3001
 //   2. node scripts/dev/dashboard-check.mjs http://localhost:3001 [screenshot-dir]
 // Uses the Supabase project in .env.local (the live one): throwaway people and a "Klingon"
-// test team, all deleted at the end. No email is sent (the notify sweep is only asked for
-// its plan), no Instagram call is made (the team's numbers are stored fresh by hand), and
+// test team, all deleted at the end. No email is sent by the check (the notify sweep is only
+// asked for its plan; the lead's address is Resend's test inbox in case production's own
+// sweep gets there first), no Instagram call is made (the team's numbers are stored fresh by hand), and
 // the test videos are rows without files that every production sweep already ignores.
 import { createClient } from "@supabase/supabase-js";
 import { execFileSync } from "node:child_process";
@@ -37,8 +38,9 @@ const box = async (page, sel) => page.locator(sel).first().boundingBox();
 const notifyPlan = async () => (await (await fetch(`${base}/api/cron/notify?dry=1`, { headers: { authorization: `Bearer ${env.CRON_SECRET}` } })).json()).plan ?? [];
 
 const created = { users: [], areaIds: [] };
-async function person(label, patch = {}) {
-  const email = `dashcheck-${label}-${ts}@example.com`;
+async function person(label, patch = {}, inbox = false) {
+  // `inbox`: someone a production sweep could email while this runs gets Resend's test inbox as their address.
+  const email = inbox ? `delivered+dash-${label}-${ts}@resend.dev` : `dashcheck-${label}-${ts}@example.com`;
   const { data, error } = await db.auth.admin.createUser({ email, email_confirm: true });
   if (error) throw new Error(error.message);
   created.users.push(data.user.id);
@@ -70,7 +72,7 @@ try {
   check("app is up", (await fetch(`${base}/`)).ok);
   const TEAM = `Dash Check ${ts}`;
   const admin = await person("admin", { role: "admin", display_name: "Dash Admin" });
-  const lead = await person("lead", { display_name: "Dana Lead" });
+  const lead = await person("lead", { display_name: "Dana Lead" }, true);
   const member = await person("member", { display_name: "Mia Member", upload_goal: "weekly", upload_goal_set_at: new Date(Date.now() - 50 * 86400_000).toISOString() });
   const loner = await person("loner", { display_name: "Lon Loner" });
   const newcomer = await person("newcomer"); // arrives through the invite link, signed out
@@ -229,7 +231,9 @@ try {
   // The leads are told who joined (asked for the plan only: nothing is sent)
   const plan = await notifyPlan();
   const told = plan.filter((p) => p.kind === "team_joined" && p.to === lead.email);
-  check("the notify sweep plans one email to the lead naming the three who joined", told.length === 1 && /3 people joined/.test(told[0].subject), JSON.stringify(told));
+  // Production's own sweep runs every five minutes on the same database and may have sent it already (to the test inbox).
+  const sentAlready = ((await db.from("notifications").select("id").eq("kind", "team_joined").eq("recipient", lead.email)).data ?? []).length;
+  check("the notify sweep plans one email to the lead naming those who joined", (told.length === 1 && /\d people joined/.test(told[0].subject)) || sentAlready > 0, JSON.stringify({ told, sentAlready }));
   check("and none for members who were added the old way", !plan.some((p) => p.kind === "team_joined" && p.to !== lead.email && p.subject.includes(TEAM)));
 
   /* ───── the lead: members, removing one, resetting the link ───── */
