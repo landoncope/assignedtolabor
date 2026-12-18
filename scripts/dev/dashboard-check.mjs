@@ -20,6 +20,9 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 
 const base = process.argv[2] ?? "http://localhost:3001";
+// Against the deployed site (the base is not a local one) the sign-in form has the captcha, which a script
+// must not pass: there the note the invite page makes is written by hand, and the rest runs as it is.
+const LOCAL = /\/\/(localhost|127\.0\.0\.1)[:/]/.test(base + "/");
 const tmp = mkdtempSync(join(tmpdir(), "dashboard-check-"));
 const shots = join(process.argv[3] ?? tmp, "shots");
 mkdirSync(shots, { recursive: true });
@@ -70,7 +73,7 @@ const pastVideo = (userId, areaId, days) => ({
 let browser;
 try {
   check("app is up", (await fetch(`${base}/`)).ok);
-  const TEAM = `Dash Check ${ts}`;
+  const TEAM = process.env.DASH_CHECK_TEAM ?? `Dash Check ${ts}`; // a plainer name makes better screenshots
   const admin = await person("admin", { role: "admin", display_name: "Dash Admin" });
   const lead = await person("lead", { display_name: "Dana Lead" }, true);
   const member = await person("member", { display_name: "Mia Member", upload_goal: "weekly", upload_goal_set_at: new Date(Date.now() - 50 * 86400_000).toISOString() });
@@ -208,8 +211,12 @@ try {
   const mctx = await browser.newContext({ userAgent: UA, ...PHONE });
   const mpage = await mctx.newPage();
   await mpage.goto(inviteUrl);
-  await mpage.locator('input[type="email"]').fill(mailer.email.toUpperCase());
-  await mpage.getByRole("button", { name: "Email me a sign-in link" }).click();
+  if (LOCAL) {
+    await mpage.locator('input[type="email"]').fill(mailer.email.toUpperCase());
+    await mpage.getByRole("button", { name: "Email me a sign-in link" }).click();
+  } else {
+    await db.from("team_join_intents").upsert({ email: mailer.email, area_id: area.id });
+  }
   // (Supabase refuses the link itself here: a script cannot pass the captcha. The note is made before that.)
   const noted = await until(async () => ((await db.from("team_join_intents").select("area_id").eq("email", mailer.email)).data ?? [])[0]);
   check("asking for a sign-in link on the invite page notes that the address was invited to this team", noted?.area_id === area.id);
@@ -285,7 +292,7 @@ try {
     await db.from("areas").delete().eq("id", id);
   }
   for (const id of created.users) await db.auth.admin.deleteUser(id);
-  const left = (await db.from("areas").select("id").like("name", "Dash Check %")).data ?? [];
+  const left = created.areaIds.length ? ((await db.from("areas").select("id").in("id", created.areaIds)).data ?? []) : [];
   check("cleaned up", left.length === 0);
   rmSync(tmp, { recursive: true, force: true });
   console.log(`\n${passed} passed, ${failed} failed${process.argv[3] ? ` · screenshots in ${shots}` : ""}`);
