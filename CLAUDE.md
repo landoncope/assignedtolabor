@@ -523,9 +523,9 @@ Nothing is half-built. Pick up here.
     second needs a parent (move it back to pending, then "This person looks under 18").
     Nothing was changed by Claude: they are the English leads' to decide. Told Travis.
   - **The first real post with the new headline** is the English team's next one-tap
-    post: how it reads on a phone, and how long the render takes with the new encode
-    plan (`render_meta` says which plan ran). Rebekah's 110 s clip 931196bf can be
-    tried again from its review page.
+    post: how it reads on a phone. Rebekah's 110 s clip 931196bf is rendered and
+    waiting: "Try again" on its review page posts it (see the render that ran out of
+    time, under Decisions).
   - **Not exercised by a person yet:** an upload through the real captcha now that the
     database wants a birth date (an anonymous session's upload was driven locally with
     a stand-in for the captcha, and the screens before the captcha were looked at on
@@ -1823,14 +1823,24 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
       cue, which the database returns reordered, so a file rendered from freshly
       timed words looked stale and the post waited for a second render. `render_meta`
       records the source's fps and codec and the plan chosen.
+      **PROVEN on production 2026-12-18 15:51 UTC:** `POST /api/videos/931196bf…/render`
+      with the cron secret rendered that clip in 140 s in all (10.6 s to fetch the
+      146 MB, the rest to probe, measure and encode; the last plan, 720x1280, 61 MB),
+      where it had twice run past 700 s. A frame pulled back from the file shows the
+      two-font headline and the Montserrat captions, so the fonts are in Vercel's
+      bundle. Its post is still marked failed and nothing was posted: the rendered
+      file is stored and current, so the English lead's "Try again" posts it without
+      rendering again.
     - **Samples** on eight real clips, not posted: `~/Downloads/atl-headline-sample/`
       (frames, ten-second excerpts, the nine title fonts on his own words, a README).
+      Landon's page of the day's screenshots and four of those frames (private to him
+      until he shares it): https://claude.ai/artifact/SvNoUoXd3nJtkvEq1zDctz
     - **Tests:** `node scripts/dev/headline-check.mjs` (59: the layout rules, pixels
       drawn by ffmpeg measured against the layout, the stored form of Claude's answer,
       the encode plan); the Instagram flow check is 103 and the captions check 83; the
       captions mock takes `stt=empty&keep=1` (the flow check then spends no ElevenLabs
       time) and `claude=oneline|oldshape`. NOT seen yet: the look on a real post on a
-      phone, and a render with the new plan on Vercel.
+      phone.
     - **Known:** a full-width caption line can reach under where the like buttons are
       estimated to sit (the same geometry as before); Turbopack warns that `spawn` in
       `render.ts` traces the whole project into the function (as before).
