@@ -77,7 +77,7 @@ export default async function ReviewPage({ searchParams }: PageProps<"/review">)
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                       <span>{areaLabel(v.area)}</span>
-                      {!v.area && <span className="rounded bg-gold/15 px-1.5 py-0.5 text-xs text-gold">needs a team</span>}
+                      {!v.area && <span className="rounded bg-gold/15 px-1.5 py-0.5 text-xs text-gold-ink">needs a team</span>}
                       {v.status === "posted" && v.removal_requested_at && !v.removed_at && <span className="rounded bg-danger/10 px-1.5 py-0.5 text-xs text-danger">asked to be taken down</span>}
                       {v.status === "posted" && v.removed_at && <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-xs">taken down</span>}
                       {v.status === "rejected" && v.removal_requested_at && <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-xs">withdrawn</span>}

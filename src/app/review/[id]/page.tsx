@@ -65,7 +65,7 @@ export default async function ReviewVideoPage({ params }: PageProps<"/review/[id
                   ? <>Release agreed{v.release_accepted_at ? ` ${new Date(v.release_accepted_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : ""} (permission to use their words, voice, image and likeness).</>
                   : v.created_at.slice(0, 10) < RELEASE_VERSION
                     ? <>Sent before the release was asked ({RELEASE_VERSION}); it came in under the earlier consent screens.</>
-                    : <span className="font-semibold text-gold">No release on file for this upload.</span>}
+                    : <span className="font-semibold text-gold-ink">No release on file for this upload.</span>}
               </p>
               {v.uploader_instagram && (
                 <p className="mt-1 text-xs text-muted" data-uploader-instagram>Asked to be a collaborator on the post as <a href={`https://www.instagram.com/${v.uploader_instagram}/`} target="_blank" rel="noreferrer" className="text-accent underline">@{v.uploader_instagram}</a>.</p>

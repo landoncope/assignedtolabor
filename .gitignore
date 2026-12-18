@@ -47,3 +47,6 @@ next-env.d.ts
 # supabase cli
 supabase/.temp/
 supabase/.branches/
+
+# worktrees of background agents
+.claude/worktrees/

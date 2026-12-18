@@ -225,8 +225,11 @@ try {
   ok("an existing team is not preselected for a language no team covers", (await card.getByLabel("Make them a lead of").inputValue()) === "new");
   await card.getByLabel("New team's name").fill("E2E Qo'noS");
   await card.getByLabel("Note back to them (optional)").fill("Welcome aboard");
+  // Decisions already in the live data (a real application was declined on 2026-10-03) are listed too, so count from there.
+  const decidedSummary = boss.locator("summary", { hasText: "Recent decisions" });
+  const decidedBefore = (await decidedSummary.count()) ? Number(/\((\d+)\)/.exec(await decidedSummary.textContent())?.[1] ?? 0) : 0;
   await card.getByRole("button", { name: "Approve as a team lead" }).click();
-  await boss.getByText("Recent decisions (1)").waitFor({ timeout: 30000 });
+  await boss.getByText(`Recent decisions (${decidedBefore + 1})`).waitFor({ timeout: 30000 });
   const { data: app1c } = await admin.from("lead_applications").select("status, area_id, decided_by, decision_note, area:areas(name, language)").eq("id", app1.id).single();
   ok("approving creates the team and records the decision", app1c.status === "approved" && app1c.decided_by === adminId && app1c.area?.name === "E2E Qo'noS" && app1c.area?.language === "Klingon" && app1c.decision_note === "Welcome aboard");
   const { data: leadRow } = await admin.from("area_managers").select("notified_at").eq("area_id", app1c.area_id).eq("user_id", applicantUser.id).maybeSingle();
@@ -236,9 +239,9 @@ try {
   ok("the team that shares the applicant's language is preselected", (await card2.getByLabel("Make them a lead of").inputValue()) === english);
   await card2.getByLabel("Note back to them (optional)").fill("Not this time, thank you");
   await card2.getByRole("button", { name: "Decline" }).click();
-  await boss.getByText("Recent decisions (2)").waitFor({ timeout: 30000 });
+  await boss.getByText(`Recent decisions (${decidedBefore + 2})`).waitFor({ timeout: 30000 });
   ok("declining records the note and makes nobody a lead", sql(`select status || '|' || decision_note from public.lead_applications where email = '${secondEmail}'`) === "declined|Not this time, thank you" && sql(`select count(*) from public.area_managers where user_id = '${users[1]}'`) === "0");
-  ok("both decisions are listed for reference, and nothing is left waiting", await boss.getByText("Recent decisions (2)").isVisible() && await boss.getByText("None waiting for a decision.").isVisible());
+  ok("both decisions are listed for reference, and nothing is left waiting", await boss.getByText(`Recent decisions (${decidedBefore + 2})`).isVisible() && await boss.getByText("None waiting for a decision.").isVisible());
 
   const after = await plan();
   const outcome1 = after.find((p) => p.kind === "lead_outcome" && p.to === applicantEmail);

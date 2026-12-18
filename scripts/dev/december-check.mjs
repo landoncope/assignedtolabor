@@ -1,7 +1,7 @@
 // End-to-end check of Travis's requests of 2026-12-09, through the real pages in this
 // Mac's Chrome: the release and "collaborate with my account" in the upload flow, the
 // Dashboard and My videos tabs, "remove my video" (withdraw, and a request the lead
-// completes), the team board with mentions, and channel figures read from a shared sheet.
+// completes), the bulletin board with mentions, and channel figures read from a shared sheet.
 // (The AI lead is checked by captions-check.mjs, which has the mock Claude.)
 //   1. IMPACT_SHEET_TEST_HOST=127.0.0.1:3995 NEXT_PUBLIC_TURNSTILE_SITE_KEY= \
 //      NEXT_PUBLIC_SITE_URL=http://localhost:3001 npx next build && (same env) npx next start -p 3001
@@ -137,7 +137,7 @@ try {
   await mp.goto(`${base}/my`);
   const tabs = await mp.locator('nav[aria-label="Main"] a').allTextContents();
   check("the top bar has a Dashboard tab and a My videos tab", tabs[0] === "Dashboard" && tabs[1] === "My videos" && tabs.includes("Teams"), tabs.join(" | "));
-  check("the dashboard no longer lists the videos; it links to them", (await mp.locator("h1").textContent()) === "Dashboard" && (await mp.locator("[data-video]").count()) === 0 && (await mp.locator("[data-my-videos]").textContent()).includes("1 sent"));
+  check("the dashboard no longer lists the videos; it links to them", (await mp.locator("h1").textContent()) === "Dashboard" && (await mp.locator("[data-video]").count()) === 0 && /My videos \(1\)/.test(await mp.locator("main").innerText()));
   check("the top bar fits a phone", await noSideScroll(mp));
   await mp.locator("[data-my-videos]").click();
   await mp.waitForURL(/\/my\/videos/);
@@ -212,7 +212,7 @@ try {
   await lp.goto(`${base}/my`);
   const board = (page) => page.locator(`[data-board="${area.id}"]`);
   const write = (page) => board(page).getByLabel("Write to the team");
-  check("the lead's dashboard has the team's board under its numbers, empty", (await board(lp).textContent()).includes("Team board") && (await board(lp).textContent()).includes("Nothing here yet"));
+  check("the lead's dashboard has the team's board under its numbers, empty", (await board(lp).textContent()).includes("Bulletin board") && (await board(lp).textContent()).includes("Nothing here yet"));
   await write(lp).pressSequentially("Well done @De");
   const pick = board(lp).locator("[data-suggestions] button");
   await pick.first().waitFor({ timeout: 10_000 });
@@ -258,8 +258,9 @@ try {
   await lp.reload();
   check("the lead pins the member's reply to the top", (await board(lp).locator("[data-post]").first().getAttribute("data-post")) === all[2].id && (await board(lp).locator("[data-post]").first().textContent()).includes("Pinned"));
   // The member switches the emails off; the next mention only shows on the board.
+  await mp.goto(`${base}/my/profile`);
   const about = mp.locator('section[aria-labelledby="profile-heading"]');
-  check("About you has their Instagram handle from the upload and the mention emails ticked", (await about.locator('input[name="instagram_handle"]').inputValue()) === "@dec.member_1" && (await about.getByRole("checkbox").isChecked()));
+  check("Your details has their Instagram handle from the upload and the mention emails ticked", (await about.locator('input[name="instagram_handle"]').inputValue()) === "@dec.member_1" && (await about.getByRole("checkbox").isChecked()));
   await about.getByRole("checkbox").uncheck();
   await about.getByRole("button", { name: "Save" }).click();
   await until(async () => (await db.from("profiles").select("mention_emails").eq("id", member.id).single()).data?.mention_emails === false);
@@ -269,7 +270,7 @@ try {
   await until(async () => (await posts()).length === 4);
   await sleep(1500);
   check("with mention emails switched off, none is sent", (await mentionMails()) === 0);
-  await mp.reload();
+  await mp.goto(`${base}/my`);
   await showAll(mp);
   const own = board(mp).locator(`[data-post="${all[2].id}"]`);
   await own.getByRole("button", { name: "Remove" }).click(); // asks first
