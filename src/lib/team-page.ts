@@ -10,7 +10,7 @@ const RESERVED = new Set([
   "admin", "api", "auth", "dev", "lead", "login", "logout", "my", "privacy", "qr", "review", "terms", "upload",
   "brand", "ffmpeg", "icon", "apple-icon", "favicon", "manifest", "opengraph-image", "twitter-image", "robots", "sitemap",
   "about", "account", "app", "assets", "contact", "dashboard", "donate", "go", "help", "home", "index", "join", "meet",
-  "new", "public", "settings", "signin", "signup", "static", "team", "teams", "videos", "www",
+  "new", "parent", "public", "settings", "signin", "signup", "static", "team", "teams", "videos", "www",
 ]);
 
 export const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;

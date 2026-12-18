@@ -9,11 +9,11 @@ export const metadata: Metadata = { robots: { index: false, follow: false }, ref
 export default function ParentLayout({ children }: LayoutProps<"/parent">) {
   return (
     <>
-      <header className="border-b border-line bg-card">
+      <header className="border-b border-line bg-card/90 backdrop-blur">
         <div className="mx-auto flex max-w-2xl items-center gap-2 px-4 py-3">
-          <Link href="/" className="flex items-center gap-2 text-sm font-bold tracking-tight" aria-label="Assigned To Labor">
-            <Mark size={22} />
-            <span>Assigned <span className="text-gold">To</span> Labor</span>
+          <Link href="/" className="flex items-center gap-2 font-display text-[15px] font-bold tracking-tight text-gold-ink" aria-label="Assigned To Labor">
+            <Mark size={24} />
+            <span>Assigned To Labor</span>
           </Link>
         </div>
       </header>

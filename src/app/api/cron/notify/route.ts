@@ -28,6 +28,8 @@ import { areaLabel, type ImpactReport } from "@/lib/types";
  *     with no answer, and the uploader told what happened. A video waiting for a parent
  *     is not in the leads' new-video email (1.) until the parent has signed.
  *     `?only=<video ids>` runs just this part, for those videos (tests on a local build).
+ * 10. Invite links (2026-12-18): the leads of a team hear who joined through its link,
+ *     at most one email per lead per DIGEST_MIN_MINUTES.
  * Paragraphs are HTML, so everything a person typed goes through escapeHtml (`esc`).
  * Each item is marked as notified only after its email is accepted by Resend, so a
  * failed send is retried on the next run. `?dry=1` returns the plan without sending.
@@ -486,6 +488,65 @@ export async function GET(request: NextRequest) {
 
   // 12. A parent's permission: the reminder, the withdrawal after two weeks, and the word to the uploader.
   await sweepConsent(db, { dry, only: null, deliver, plan });
+
+  // 13. People who joined a team through its invite link (2026-12-18): nobody approved
+  //     them, so the team's leads (admins when it has none) are told who. One email per
+  //     lead per DIGEST_MIN_MINUTES: a room of fifty joining is a handful of emails.
+  const { data: joinRows } = await db
+    .from("area_members")
+    .select("area_id, user_id, created_at, area:areas(name, language), profile:profiles(display_name, email)")
+    .eq("via_invite", true)
+    .is("lead_notified_at", null)
+    .order("created_at")
+    .limit(500);
+  type Joined = { area_id: string; user_id: string; created_at: string; area: { name: string; language: string } | null; profile: { display_name: string | null; email: string | null } | null };
+  const joinedRows = (joinRows ?? []) as unknown as Joined[];
+  const markJoined = async (list: Joined[]) => {
+    const byArea = new Map<string, string[]>();
+    for (const j of list) byArea.set(j.area_id, [...(byArea.get(j.area_id) ?? []), j.user_id]);
+    for (const [areaId, ids] of byArea) await db.from("area_members").update({ lead_notified_at: new Date().toISOString() }).eq("area_id", areaId).in("user_id", ids);
+  };
+  if (joinedRows.length) {
+    const { data: recentJoins } = await db.from("notifications").select("recipient").eq("kind", "team_joined").gte("sent_at", new Date(Date.now() - DIGEST_MIN_MINUTES * 60_000).toISOString());
+    const quiet = new Set(((recentJoins ?? []) as { recipient: string }[]).map((n) => n.recipient));
+    const joinsByRecipient = new Map<string, Joined[]>();
+    const nobodyToTell: Joined[] = [];
+    const leadsOf = new Map<string, Person[]>();
+    for (const j of joinedRows) {
+      if (!leadsOf.has(j.area_id)) {
+        const { data: mgrs } = await db.from("area_managers").select("profile:profiles(id, email)").eq("area_id", j.area_id);
+        const leads = ((mgrs ?? []) as unknown as { profile: Person | null }[]).map((m) => m.profile).filter((p): p is Person => !!p?.email);
+        leadsOf.set(j.area_id, leads.length ? leads : admins);
+      }
+      // A lead who used their own team's link has nobody to be announced to.
+      const recipients = leadsOf.get(j.area_id)!.filter((p) => p.id !== j.user_id);
+      if (recipients.length === 0 || recipients.length < leadsOf.get(j.area_id)!.length) { nobodyToTell.push(j); continue; }
+      if (recipients.some((p) => quiet.has(p.email!))) continue; // rides the next one
+      for (const p of recipients) joinsByRecipient.set(p.email!, [...(joinsByRecipient.get(p.email!) ?? []), j]);
+    }
+    if (!dry && nobodyToTell.length) await markJoined(nobodyToTell);
+    for (const [to, list] of joinsByRecipient) {
+      const who = (j: Joined) => esc(j.profile?.display_name || j.profile?.email || "Someone");
+      const teams = [...new Set(list.map((j) => j.area?.name ?? "your team"))];
+      const lines = list.map((j) => `<b>${who(j)}</b>${j.profile?.display_name && j.profile.email ? ` (${esc(j.profile.email)})` : ""} joined the ${esc(j.area?.name ?? "")} team.`);
+      await deliver(
+        "team_joined",
+        {
+          to,
+          subject: list.length === 1 ? `${list[0].profile?.display_name || "Someone"} joined the ${list[0].area?.name ?? ""} team` : `${list.length} people joined ${teams.length === 1 ? `the ${teams[0]} team` : "your teams"}`,
+          heading: list.length === 1 ? "Someone new is on the team" : `${list.length} new people are on the team`,
+          paragraphs: [
+            lines.join("<br>"),
+            "They came through the team&rsquo;s invite link, so nobody had to approve them. They can see the team&rsquo;s numbers and its bulletin board, and their videos come to you to review.",
+            "A word of welcome on the bulletin board goes a long way. If someone is there by mistake, you can take them off the team under your team&rsquo;s members on the dashboard, and make a new invite link.",
+          ],
+          cta: { label: "Open the dashboard", href: `${siteUrl}/my` },
+        },
+        { area_id: teams.length === 1 ? list[0].area_id : undefined },
+        async () => { await markJoined(list); },
+      );
+    }
+  }
 
   return NextResponse.json({ ok: failures.length === 0, dry, planned: plan.length, plan, failures });
 }

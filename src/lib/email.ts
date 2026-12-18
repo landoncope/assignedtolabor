@@ -1,5 +1,6 @@
 // Transactional email through Resend's REST API. Server only.
-// All messages share one plain wrapper so they read as one product.
+// All messages share one plain wrapper so they read as one product: the site's cream,
+// ink, gold and sky-blue pill (2026-12-18).
 
 const FROM = "Assigned To Labor <no-reply@assignedtolabor.org>";
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://assignedtolabor.org";
@@ -18,11 +19,11 @@ export function escapeHtml(s: string): string {
 
 export function renderEmail(m: Outgoing): string {
   const cta = m.cta
-    ? `<p style="margin:24px 0"><a href="${m.cta.href}" style="display:inline-block;padding:12px 20px;background:#1f5f8b;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">${escapeHtml(m.cta.label)}</a></p>`
+    ? `<p style="margin:24px 0"><a href="${m.cta.href}" style="display:inline-block;padding:12px 22px;background:#2f9fd8;color:#0f1c24;text-decoration:none;border-radius:999px;font-weight:600">${escapeHtml(m.cta.label)}</a></p>`
     : "";
-  return `<!doctype html><html><body style="margin:0;background:#fafaf7;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1c1c1e">
+  return `<!doctype html><html><body style="margin:0;background:#f3ead8;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1c1a17">
 <div style="max-width:520px;margin:0 auto;padding:32px 24px">
-<p style="font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#b8892b;margin:0 0 16px">Assigned To Labor</p>
+<p style="font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#80611b;margin:0 0 16px">Assigned To Labor</p>
 <h1 style="font-size:22px;margin:0 0 12px">${escapeHtml(m.heading)}</h1>
 ${m.paragraphs.map((p) => `<p style="font-size:15px;line-height:1.55;margin:0 0 12px">${p}</p>`).join("")}
 ${cta}

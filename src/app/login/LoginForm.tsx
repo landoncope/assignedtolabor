@@ -3,8 +3,14 @@
 import { useState } from "react";
 import Turnstile, { TURNSTILE_SITE_KEY } from "@/components/Turnstile";
 import { createClient } from "@/lib/supabase/client";
+import { rememberJoin } from "../join/actions";
 
-export default function LoginForm({ next }: { next: string }) {
+/**
+ * `joinCode` is set on a team's invite page: the typed address is noted as invited to
+ * that team before the sign-in link goes out, because the link in the email lands on the
+ * dashboard, often in another browser (see src/app/join/actions.ts).
+ */
+export default function LoginForm({ next, joinCode }: { next: string; joinCode?: string }) {
   const supabase = createClient();
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,6 +28,7 @@ export default function LoginForm({ next }: { next: string }) {
   async function magicLink(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setError("");
+    if (joinCode) await rememberJoin(joinCode, email).catch(() => {});
     const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: callback(), captchaToken: captcha ?? undefined } });
     setBusy(false);
     if (error) { window.turnstile?.reset(); setCaptcha(null); setError(error.message); } else setSent(true);

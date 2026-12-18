@@ -8,7 +8,7 @@ export default function Home() {
       <Nav />
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-6 py-16 text-center">
         <Mark size={120} className="mb-6" />
-        <p className="text-xs font-bold uppercase tracking-[0.2em] text-gold">Assigned To Labor</p>
+        <p className="text-xs font-bold uppercase tracking-[0.2em] text-gold-ink">Assigned To Labor</p>
         <h1 className="mt-3 text-4xl font-bold tracking-tight sm:text-5xl">Share your witness.</h1>
         <p className="mt-4 max-w-md text-lg text-muted">
           Record a short, sincere video about your faith. A local team reviews it and shares it with people who need to hear it.

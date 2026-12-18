@@ -18,7 +18,7 @@ export type Profile = {
   /** The release they agreed to (src/lib/release.ts) and when; null = not asked yet. */
   release_version: string | null;
   release_accepted_at: string | null;
-  /** An email when a lead @s them on the team board. */
+  /** An email when a lead @s them on the bulletin board. */
   mention_emails: boolean;
   created_at: string;
 };

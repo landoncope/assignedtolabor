@@ -1,0 +1,37 @@
+// The streak rules (src/lib/goals.ts) on the upload dates of a real member and the edges.
+//   node scripts/dev/streak-check.mjs
+import { uploadStreak, streakLine } from "../../src/lib/goals.ts";
+const y = "2026-";
+const real = ["11-05","11-11","11-17","11-25","12-01","12-02","12-08","12-15"].map((d) => `${y}${d}T18:00:00Z`);
+const now = new Date("2026-12-18T12:00:00Z");
+const t = (label, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); console.log(ok ? "PASS" : "FAIL", label, ok ? "" : `got ${JSON.stringify(got)} want ${JSON.stringify(want)}`); if (!ok) process.exitCode = 1; };
+let s = uploadStreak("weekly", real, now);
+t("the real member: seven weeks in a row, this week done", [s.count, s.metNow, s.unit, s.need, s.have], [7, true, "week", 1, 1]);
+console.log("   ", streakLine(s));
+s = uploadStreak("weekly", real, new Date("2026-12-22T12:00:00Z"));
+t("next Tuesday with no new video: still seven, the week not yet done", [s.count, s.metNow, s.daysLeft], [7, false, 6]);
+console.log("   ", streakLine(s));
+s = uploadStreak("weekly", real, new Date("2026-12-27T23:00:00Z"));
+t("that Sunday night: the last day", [s.count, s.daysLeft], [7, 1]);
+console.log("   ", streakLine(s));
+s = uploadStreak("weekly", real, new Date("2026-12-28T01:00:00Z"));
+t("the Monday after a missed week: the streak is gone", [s.count, s.metNow], [0, false]);
+console.log("   ", streakLine(s));
+s = uploadStreak("weekly", [...real, "2026-12-28T05:00:00Z"], new Date("2026-12-28T06:00:00Z"));
+t("a video that Monday starts a new one", [s.count, s.metNow], [1, true]);
+console.log("   ", streakLine(s));
+s = uploadStreak("twice_weekly", real, now);
+t("twice a week needs two in a week: only the week of Nov 30 had two, so none now", [s.count, s.need, s.have], [0, 2, 1]);
+console.log("   ", streakLine(s));
+s = uploadStreak("monthly", real, now);
+t("once a month: November and December", [s.count, s.unit, s.metNow, s.endLabel], [2, "month", true, "Dec 31"]);
+s = uploadStreak("twice_monthly", real, now);
+t("twice a month: both months have two or more", [s.count, s.need], [2, 2]);
+s = uploadStreak("weekly", [], now);
+t("no videos: nothing yet", [s.count, s.have, s.daysLeft, s.endLabel], [0, 0, 3, "Sunday"]);
+console.log("   ", streakLine(s));
+t("no goal: no streak", uploadStreak(null, real, now), null);
+s = uploadStreak("weekly", ["2026-12-13T23:30:00Z", "2026-12-06T23:30:00Z"], new Date("2026-12-14T08:00:00Z"));
+t("Sunday 23:30 UTC counts for the week it ends (UTC on the server)", [s.count, s.metNow], [2, false]);
+s = uploadStreak("monthly", ["2026-01-31T10:00:00Z", "2025-12-01T10:00:00Z", "2025-11-30T10:00:00Z"], new Date("2026-02-01T10:00:00Z"));
+t("months across the new year", [s.count, s.metNow, s.daysLeft], [3, false, 28]);

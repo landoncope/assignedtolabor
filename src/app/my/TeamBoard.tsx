@@ -24,8 +24,8 @@ function mentionQuery(text: string): string | null {
 }
 
 /**
- * The team board (2026-12-09, Travis): short messages for everyone on the team, under
- * the team's numbers. Anyone on the team can write; a lead can @ a member (who then gets
+ * The bulletin board (2026-12-09, Travis; named and placed after his sketch of
+ * 2026-12-18): short messages for everyone on the team, under the team's numbers. Anyone on the team can write; a lead can @ a member (who then gets
  * an email, unless they switched those off), pin a message and remove any.
  */
 export default function TeamBoard({ areaId, team, posts, viewerId, isLead, people }: { areaId: string; team: string; posts: TeamPost[]; viewerId: string; isLead: boolean; people: { id: string; name: string }[] }) {
@@ -60,9 +60,9 @@ export default function TeamBoard({ areaId, team, posts, viewerId, isLead, peopl
 
   const visible = showAll ? posts : posts.slice(0, SHOWN);
   return (
-    <section className="card" id={`board-${areaId}`} data-board={areaId} aria-label={`${team} team board`}>
+    <section className="card min-w-0 p-5" id={`board-${areaId}`} data-board={areaId} aria-label={`${team} bulletin board`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h3 className="font-semibold">Team board</h3>
+        <h2 className="text-lg uppercase">Bulletin board</h2>
         <span className="text-xs text-muted">Everyone on the {team} team sees this.</span>
       </div>
 
@@ -79,7 +79,7 @@ export default function TeamBoard({ areaId, team, posts, viewerId, isLead, peopl
           </div>
         )}
         {isLead && query !== null && suggestions.length === 0 && (
-          <p className="mt-1 text-xs text-muted">{people.length === 0 ? "Nobody on the team has added their name yet (they do that under About you), so there is no one to mention." : "No one on the team by that name. People appear here once they have added their name under About you."}</p>
+          <p className="mt-1 text-xs text-muted">{people.length === 0 ? "Nobody on the team has added their name yet (they do that under Your details), so there is no one to mention." : "No one on the team by that name. People appear here once they have added their name under Your details."}</p>
         )}
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-muted">
@@ -98,7 +98,7 @@ export default function TeamBoard({ areaId, team, posts, viewerId, isLead, peopl
             const mine = p.author_id === viewerId;
             const toMe = p.mentions.includes(viewerId);
             return (
-              <li key={p.id} className={`rounded-lg border px-3 py-2 ${toMe ? "border-gold/60 bg-gold/10" : p.pinned ? "border-accent/40 bg-background" : "border-line bg-background"}`} data-post={p.id}>
+              <li key={p.id} className={`rounded-xl border px-3 py-2 ${toMe ? "border-gold/60 bg-gold/10" : p.pinned ? "border-accent/40 bg-background" : "border-line bg-background"}`} data-post={p.id}>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
                   <b className="text-sm text-foreground">{mine ? "You" : p.author_name}</b>
                   {p.author_is_lead && <span className="rounded bg-accent/10 px-1.5 py-0.5 font-medium text-accent">Lead</span>}

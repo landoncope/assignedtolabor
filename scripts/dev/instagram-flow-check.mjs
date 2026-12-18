@@ -143,11 +143,11 @@ try {
 
   // Dashboard (2026-10-30): the team's Instagram numbers, the upload goal, the lead's view.
   await page.goto(`${base}/my`);
-  await page.getByText("Upload goal").waitFor({ timeout: 30_000 });
+  await page.locator("[data-streak]").waitFor({ timeout: 30_000 });
   const dash = await page.textContent("body");
   check("dashboard shows the team's Instagram numbers from the mock", dash.includes("@atl_mock_team") && dash.includes("1,234") && dash.includes("Followers") && dash.includes("57 likes"), dash.includes("@atl_mock_team") ? "" : dash.slice(0, 300));
   check("dashboard shows the last 30 days' reach and views (insights scope granted)", dash.includes("4,321 accounts reached") && dash.includes("9,876 views"));
-  check("dashboard shows the team's own numbers", /10 videos sent to the team in the last 30 days/.test(dash) && /2 people on the team/.test(dash));
+  check("dashboard shows the team's own numbers", /10 videos sent in the last 30 days/.test(dash) && /2 people on the team/.test(dash));
   const statsRow = (await db.from("instagram_stats").select("*").eq("area_id", created.areaId).maybeSingle()).data;
   check("numbers are cached in instagram_stats with per-post views", statsRow?.profile?.followers === 1234 && (statsRow.media ?? []).length >= 2 && statsRow.insights?.reach === 4321 && statsRow.media[0].views === 120 && !!statsRow.succeeded_at && !statsRow.error, JSON.stringify(statsRow)?.slice(0, 200));
   const pub = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });

@@ -72,7 +72,7 @@ export default async function ReviewVideoPage({ params }: PageProps<"/review/[id
                   ? <>Release agreed{v.release_accepted_at ? ` ${new Date(v.release_accepted_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : ""} (permission to use their words, voice, image and likeness).</>
                   : v.created_at.slice(0, 10) < RELEASE_FIRST_ASKED
                     ? <>Sent before the release was asked ({RELEASE_FIRST_ASKED}); it came in under the earlier consent screens.</>
-                    : <span className="font-semibold text-gold">No release on file for this upload.</span>}
+                    : <span className="font-semibold text-gold-ink">No release on file for this upload.</span>}
               </p>
               {/* Age and a parent's permission (2026-12-18). The birth date itself is not ours to show: only what it means. */}
               <p className="mt-1 text-xs text-muted" data-consent>
@@ -81,7 +81,7 @@ export default async function ReviewVideoPage({ params }: PageProps<"/review/[id
                     ? <>{who} <b className="text-foreground">Parent&rsquo;s permission: {v.parent_signed_name ?? "given"}{v.parent_signed_at ? `, ${new Date(v.parent_signed_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : ""}.</b></>
                     : v.parent_consent === "declined" ? <>{who} A parent or guardian did not give permission.</>
                     : v.parent_consent === "expired" ? <>{who} No parent or guardian answered within 14 days.</>
-                    : <span className="font-semibold text-gold">{who} Waiting for a parent&rsquo;s permission: {v.parent_asked_at ? `asked ${new Date(v.parent_asked_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : "not asked yet (the person has not given a parent's email)"}.</span>
+                    : <span className="font-semibold text-gold-ink">{who} Waiting for a parent&rsquo;s permission: {v.parent_asked_at ? `asked ${new Date(v.parent_asked_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : "not asked yet (the person has not given a parent's email)"}.</span>
                   : v.age_declared_at ? <>Gave a birth date that makes them 18 or older.</> : <>Sent before birth dates were asked (2026-12-18).</>}
               </p>
               {v.uploader_instagram && (

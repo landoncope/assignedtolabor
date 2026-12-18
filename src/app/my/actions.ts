@@ -52,7 +52,7 @@ export async function saveProfile(form: FormData): Promise<Done> {
   const display_name = String(form.get("display_name") ?? "").trim().slice(0, 80) || null;
   const phone = String(form.get("phone") ?? "").trim().slice(0, 24) || null;
   if (phone && !/^\+?[\d\s().-]{6,24}$/.test(phone)) return { error: "That doesn't look like a phone number. Digits, spaces and a leading + are fine." };
-  // Their own Instagram account (offered as a collaborator on their next upload) and whether a mention on the team board emails them.
+  // Their own Instagram account (offered as a collaborator on their next upload) and whether a mention on the bulletin board emails them.
   const igRaw = String(form.get("instagram_handle") ?? "").trim();
   const instagram_handle = igRaw ? cleanInstagramHandle(igRaw) : null;
   if (igRaw && !instagram_handle) return { error: "That doesn't look like an Instagram username: letters, numbers, periods and underscores." };
@@ -60,6 +60,34 @@ export async function saveProfile(form: FormData): Promise<Done> {
   const supabase = await createClient();
   const { error } = await supabase.from("profiles").update({ display_name, phone, instagram_handle, mention_emails }).eq("id", v.userId);
   if (error) return { error: error.message };
+  revalidatePath("/my");
+  revalidatePath("/my/profile");
+  return { ok: true };
+}
+
+/* ───────────── the team's invite link (2026-12-18) ───────────── */
+
+/**
+ * A lead (or an admin) takes someone off the team. The invite link lets in anyone who
+ * has it, so there has to be a way out. Through the session, so RLS decides who may.
+ */
+export async function removeTeamMember(areaId: string, userId: string): Promise<Done> {
+  const v = await requireUser("/my");
+  if (userId === v.userId) return { error: "To leave a team yourself, use the Teams page." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("area_members").delete().eq("area_id", areaId).eq("user_id", userId).select("user_id");
+  if (error) return { error: error.message };
+  if (!data?.length) return { error: "Only a lead of this team can do that." };
+  revalidatePath("/my");
+  return { ok: true };
+}
+
+/** A new invite link for the team, which ends every link shared before. Leads and admins (the database decides). */
+export async function resetInviteLink(areaId: string): Promise<Done> {
+  await requireUser("/my");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("reset_team_invite", { aid: areaId });
+  if (error || !data) return { error: error?.message ?? "Could not reset the link." };
   revalidatePath("/my");
   return { ok: true };
 }
@@ -204,7 +232,7 @@ export async function requestRemoval(videoId: string, reasonRaw: string): Promis
   return { ok: true, outcome };
 }
 
-/* ───────────── the team board (2026-12-09) ───────────── */
+/* ───────────── the bulletin board (2026-12-09; called the team board until 2026-12-18) ───────────── */
 
 const BOARD_MAX = 1500;
 const BOARD_POSTS_PER_HOUR = 12;
@@ -250,10 +278,10 @@ export async function postToBoard(areaId: string, bodyRaw: string, mentionIds: s
     if (recent) { quiet.push(who); continue; }
     try {
       const id = await sendEmail({
-        to: p.email, subject: `${post.author_name} mentioned you on the ${team} team board`, heading: `${post.author_name} mentioned you`,
-        paragraphs: [`On the ${esc(team)} team board:`, `&ldquo;${quoted}&rdquo;`],
-        cta: { label: "Open the team board", href: `${siteUrl}/my#board-${areaId}` },
-        footer: `You are receiving this because you are on the ${esc(team)} team at ${site}. To stop emails about mentions, untick the box under About you on <a href="${siteUrl}/my" style="color:#6b6b70">your dashboard</a>.`,
+        to: p.email, subject: `${post.author_name} mentioned you on the ${team} bulletin board`, heading: `${post.author_name} mentioned you`,
+        paragraphs: [`On the ${esc(team)} team's bulletin board:`, `&ldquo;${quoted}&rdquo;`],
+        cta: { label: "Open the bulletin board", href: `${siteUrl}/my#board-${areaId}` },
+        footer: `You are receiving this because you are on the ${esc(team)} team at ${site}. To stop emails about mentions, untick the box under <a href="${siteUrl}/my/profile" style="color:#6b6b70">Your details</a>.`,
       });
       await db.from("notifications").insert({ kind: "board_mention", recipient: p.email, area_id: areaId, provider_id: id });
       sent.push(who);
