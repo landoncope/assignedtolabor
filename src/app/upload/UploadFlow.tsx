@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import ParentAsk from "@/components/ParentAsk";
 import Turnstile, { TURNSTILE_SITE_KEY } from "@/components/Turnstile";
 import VideoRecorder, { type Capture } from "@/components/VideoRecorder";
+import { ageBand, ageFrom, isoBirthDate, MONTHS, readAgeHold, setAgeHold, type AgeBand, type AgeStatus } from "@/lib/age";
 import { areaForLanguage, normalizeLanguage } from "@/lib/languages";
-import { cleanInstagramHandle, RELEASE_AGREE, RELEASE_POINTS, RELEASE_TITLE, RELEASE_VERSION } from "@/lib/release";
+import { cleanInstagramHandle, RELEASE_AGREE, RELEASE_AGREE_MINOR, RELEASE_POINTS, RELEASE_POINTS_MINOR, RELEASE_TITLE, RELEASE_VERSION } from "@/lib/release";
 import { CONSENT, CTAS, HOOKS, TEMPLATES, fillTemplate } from "@/lib/script";
 import { createClient } from "@/lib/supabase/client";
 import { areaLabel, type Area, type AreaSummary, type Script } from "@/lib/types";
@@ -14,19 +16,31 @@ import { clearDraft, draftHasContent, readDraft, saveDraft, type Draft } from "@
 import { useInitialSnapshot } from "@/lib/use-initial-snapshot";
 import { thumbnailFromFile } from "@/lib/video-thumb";
 
-type Step = "welcome" | "consent" | "hook" | "body" | "cta" | "language" | "record" | "review" | "done";
+/** "tooyoung" is the stop for someone under 13; it is not a step on the way anywhere. */
+type Step = "welcome" | "consent" | "hook" | "body" | "cta" | "language" | "record" | "review" | "done" | "tooyoung";
 const ORDER: Step[] = ["welcome", "consent", "hook", "body", "cta", "language", "record", "review", "done"];
 
-/** `released`: this person (or this browser's anonymous session) already agreed to the current release. `myInstagram`: the handle they gave before. */
-type Props = { areas: Area[]; myTeams: AreaSummary[]; signedIn: boolean; released: boolean; myInstagram: string | null };
+/**
+ * `released`: this person (or this browser's anonymous session) already agreed to the current release.
+ * `myInstagram`: the handle they gave before. `age`: what the server knows of their age: "unknown"
+ * means the flow asks (always, for an anonymous session: a phone gets passed around).
+ */
+type Props = { areas: Area[]; myTeams: AreaSummary[]; signedIn: boolean; released: boolean; myInstagram: string | null; age: AgeStatus };
 
 /**
- * The guided quick-upload flow: consent (two things to understand, then, once per
- * person, the release: src/lib/release.ts), a three-step script builder (hook, body,
+ * The guided quick-upload flow: consent (two things to understand, the birth date, then
+ * the release: src/lib/release.ts, once per adult), a three-step script builder (hook, body,
  * call to action), language (and, for members, their team; and whether to invite their
  * own Instagram account as a collaborator on the post), record or choose a file,
  * upload. Anonymous: a Supabase anonymous session is created on submit; the uploader
  * can attach an email afterward to keep the video in an account.
+ *
+ * Age (2026-12-18, Travis; src/lib/age.ts): every upload asks a birth date. Under 13 the
+ * flow stops, and the phone shows that stop for a day. From 13 to 17 the person records
+ * and sends as usual, and the thank-you screen then asks for a parent's email: the video
+ * waits until the parent agrees. The date is declared to the database just before the
+ * file goes up (an anonymous visitor has no session until then); the database works the
+ * age out itself and stamps the video. The date is never kept in the draft.
  *
  * A draft of the typed steps is kept on the device (src/lib/upload-draft.ts). The
  * server renders the welcome screen; the draft that was there when the page loaded is
@@ -37,33 +51,62 @@ type Props = { areas: Area[]; myTeams: AreaSummary[]; signedIn: boolean; release
  */
 export default function UploadFlow(props: Props) {
   const stored = useInitialSnapshot(readDraft);
+  // The device latch after an under-13 answer, read like the draft: after hydration, once.
+  const held = useInitialSnapshot(readAgeHold) === true;
   const [fresh, setFresh] = useState(false);
-  const draft = fresh ? null : stored;
-  return <Flow key={fresh ? "fresh" : draft ? "draft" : "new"} {...props} draft={draft} onStartFresh={() => { clearDraft(); setFresh(true); }} />;
+  const draft = fresh || held ? null : stored;
+  return <Flow key={held ? "held" : fresh ? "fresh" : draft ? "draft" : "new"} {...props} held={held} draft={draft} onStartFresh={() => { clearDraft(); setFresh(true); }} />;
 }
 
 /**
  * Where a restored draft lands. A recording cannot be restored, so those steps go back to
- * the language step; and a draft from before the release was asked goes back to it.
+ * the language step; and a draft goes back to the "before you start" screens when
+ * something they ask is not on the device: the birth date (never kept), or a release
+ * that was not agreed yet.
  */
-function stepFromDraft(d: Draft | null, needsRelease: boolean): Step {
+function stepFromDraft(d: Draft | null, mustAnswer: boolean): Step {
   if (!d) return "welcome";
   const s = d.step as Step;
-  if (needsRelease && !d.releaseAgreed && s !== "welcome") return "consent";
+  if (mustAnswer && s !== "welcome") return "consent";
   if (s === "record" || s === "review") return "language";
   return ORDER.includes(s) && s !== "done" ? s : "welcome";
 }
 
-function Flow({ areas, myTeams, signedIn, released, myInstagram, draft, onStartFresh }: Props & { draft: Draft | null; onStartFresh: () => void }) {
+type Screen = { kind: "text"; text: string } | { kind: "age" } | { kind: "minor" } | { kind: "release" };
+
+function Flow({ areas, myTeams, signedIn, released, myInstagram, age, held, draft, onStartFresh }: Props & { held: boolean; draft: Draft | null; onStartFresh: () => void }) {
   const supabase = useMemo(() => createClient(), []);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // The release is one more "before you start" screen, shown until this person has agreed once.
-  const needsRelease = !released;
-  const consentScreens = CONSENT.length + (needsRelease ? 1 : 0);
+  // Age: asked unless the server already knows it. `band` is the answer (the device's sum; the database does its own).
+  const askAge = age === "unknown";
+  const [born, setBorn] = useState({ y: "", m: "", d: "" });
+  const [band, setBand] = useState<AgeBand | null>(askAge ? null : (age as AgeBand));
+  const minor = band === "minor";
+  // The "before you start" screens: the two things to understand, the birth date, a word
+  // for someone under 18, and the release (once per adult; with every video for a minor,
+  // whose own agreement a parent's must join).
+  const releaseFor = (b: AgeBand | null) => !released || b === "minor";
+  const needsRelease = releaseFor(band);
+  const screens: Screen[] = [
+    ...CONSENT.map((text): Screen => ({ kind: "text", text })),
+    ...(askAge ? [{ kind: "age" } as Screen] : []),
+    ...(minor ? [{ kind: "minor" } as Screen] : []),
+    ...(needsRelease ? [{ kind: "release" } as Screen] : []),
+  ];
+  const consentScreens = screens.length;
   const [agreed, setAgreed] = useState(!!draft?.releaseAgreed);
-  const [step, setStep] = useState<Step>(() => stepFromDraft(draft, needsRelease));
-  const [consentIdx, setConsentIdx] = useState(() => (draft && needsRelease && !draft.releaseAgreed && draft.step !== "welcome" && draft.step !== "consent" ? CONSENT.length : Math.min(draft?.consentIdx ?? 0, consentScreens - 1)));
+  const mustAnswer = askAge || minor || (!released && !draft?.releaseAgreed);
+  const [step, setStep] = useState<Step>(() => (held || age === "under13" ? "tooyoung" : stepFromDraft(draft, mustAnswer)));
+  // Where a restored draft was, when it had to come back here first (a reload loses the birth
+  // date, which is never kept): once these screens are answered again the flow returns there.
+  const [resume, setResume] = useState<Step | null>(() => { const s = mustAnswer ? stepFromDraft(draft, false) : "welcome"; return s === "welcome" || s === "consent" ? null : s; });
+  // A draft from further on comes back to the first screen that needs an answer; one saved on these screens never lands past it.
+  const [consentIdx, setConsentIdx] = useState(() => (!draft || draft.step === "welcome" ? 0 : draft.step === "consent" ? Math.min(draft.consentIdx ?? 0, CONSENT.length) : CONSENT.length));
+  // The screen on show. The list can get shorter under a saved index (an answer changed), so it is clamped.
+  const idx = Math.min(consentIdx, screens.length - 1);
+  const screen = screens[idx];
+  const [videoId, setVideoId] = useState<string | null>(null);
   const [hook, setHook] = useState<string | null>(draft?.hook ?? null);
   const [hookCustom, setHookCustom] = useState(draft?.hookCustom ?? "");
   const [tplKey, setTplKey] = useState<string | null>(draft?.tplKey ?? null);
@@ -104,8 +147,9 @@ function Flow({ areas, myTeams, signedIn, released, myInstagram, draft, onStartF
   // account when the Reel is posted. Ticked from the start for someone who said yes before.
   const [collab, setCollab] = useState(draft?.collab ?? !!myInstagram);
   const [instagram, setInstagram] = useState(draft?.instagram ?? (myInstagram ? `@${myInstagram}` : ""));
-  const handle = collab ? cleanInstagramHandle(instagram) : null;
-  const collabReady = !collab || !!handle;
+  // Not for someone under 18: a minor's own account is not tagged on a public post.
+  const handle = collab && !minor ? cleanInstagramHandle(instagram) : null;
+  const collabReady = minor || !collab || !!handle;
   const [capture, setCapture] = useState<Capture | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
@@ -130,10 +174,11 @@ function Flow({ areas, myTeams, signedIn, released, myInstagram, draft, onStartF
   // Keep the typed steps on the device; drop them once the video is in. Reads and
   // writes happen only on the client, after hydration (this is an effect).
   useEffect(() => {
-    if (step === "done") { clearDraft(); return; }
-    const d = { step, consentIdx, hook, hookCustom, tplKey, blanks, bodyCustom, cta, ctaCustom, dest, otherLanguage, name, releaseAgreed: agreed, collab, instagram };
+    if (step === "done" || step === "tooyoung") { clearDraft(); return; }
+    // While a restored draft is back on the first screens, it keeps the place it will return to.
+    const d = { step: step === "consent" && resume ? resume : step, consentIdx, hook, hookCustom, tplKey, blanks, bodyCustom, cta, ctaCustom, dest, otherLanguage, name, releaseAgreed: agreed, collab, instagram };
     if (draftHasContent(d)) saveDraft(d);
-  }, [step, consentIdx, hook, hookCustom, tplKey, blanks, bodyCustom, cta, ctaCustom, dest, otherLanguage, name, agreed, collab, instagram]);
+  }, [step, resume, consentIdx, hook, hookCustom, tplKey, blanks, bodyCustom, cta, ctaCustom, dest, otherLanguage, name, agreed, collab, instagram]);
   // No pull-to-refresh on this page (Android Chrome, iOS 16+): a pull at the top of a
   // form reloaded the page for some people at the 2026-09-19 event.
   useEffect(() => {
@@ -146,6 +191,37 @@ function Flow({ areas, myTeams, signedIn, released, myInstagram, draft, onStartF
     go("language");
   }
   function back() { const i = ORDER.indexOf(step); if (i > 0) go(ORDER[i - 1]); }
+  /** On from one "before you start" screen to the next, or to the script. `b`: the age just answered. */
+  function advance(b: AgeBand | null = band) {
+    const count = CONSENT.length + (askAge ? 1 : 0) + (b === "minor" ? 1 : 0) + (releaseFor(b) ? 1 : 0);
+    setError("");
+    if (idx + 1 < count) { setConsentIdx(idx + 1); return; }
+    go(resume ?? "hook");
+    // Back where a restored draft was: the note (and its "Start fresh") shows there, as it would have without the detour.
+    if (resume) { setRestoredNote(true); setResume(null); }
+  }
+  /** The stop for someone under 13: this phone shows it for a day, and nothing they typed is kept. */
+  function stopTooYoung() {
+    setAgeHold();
+    clearDraft();
+    setCapturePreview(null);
+    go("tooyoung");
+  }
+  function answerAge() {
+    const y = Number(born.y), m = Number(born.m), d = Number(born.d);
+    const years = ageFrom(y, m, d);
+    const iso = isoBirthDate(y, m, d);
+    if (years === null || !iso) { setError("That date does not look right."); return; }
+    const b = ageBand(years);
+    setBand(b);
+    if (b === "under13") {
+      // With a session already (signed in, or this browser sent a video before) the server blocks it too.
+      void supabase.auth.getSession().then(({ data }) => { if (data.session) void supabase.rpc("declare_birth_date", { born: iso }).then(() => {}, () => {}); });
+      stopTooYoung();
+      return;
+    }
+    advance(b);
+  }
 
   function setCapturePreview(c: Capture | null) {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -177,8 +253,20 @@ function Flow({ areas, myTeams, signedIn, released, myInstagram, draft, onStartF
         session = data.session;
       }
       if (!session) throw new Error("Could not start a session. Please try again.");
+      // The birth date goes to the database now, just before the file: it works the age out
+      // itself and stamps the video (a minor's waits for a parent). Its answer is the one that counts.
+      let sure: AgeBand | null = band;
+      if (askAge) {
+        const iso = isoBirthDate(Number(born.y), Number(born.m), Number(born.d));
+        if (!iso) { setUploading(false); setConsentIdx(CONSENT.length); go("consent"); setError("Please tell us your date of birth first."); return; }
+        const { data: said, error: ageErr } = await supabase.rpc("declare_birth_date", { born: iso });
+        if (ageErr) throw new Error(ageErr.message);
+        sure = said as AgeBand;
+        if (sure === "under13") { setUploading(false); stopTooYoung(); return; }
+        setBand(sure);
+      }
       const lang = normalizeLanguage(language);
-      await uploadVideo(supabase, session.user.id, capture.file, {
+      const id = await uploadVideo(supabase, session.user.id, capture.file, {
         areaId: selectedTeam?.id ?? areaForLanguage(areas, lang)?.id ?? null,
         language: lang || null,
         script: teleprompter ? script : null,
@@ -186,12 +274,14 @@ function Flow({ areas, myTeams, signedIn, released, myInstagram, draft, onStartF
         thumbnail: capture.thumbnail || null,
         durationSeconds: capture.durationSeconds || null,
         captureMeta: capture.meta ?? null,
-        uploaderInstagram: handle,
+        uploaderInstagram: sure === "minor" ? null : handle,
         releaseVersion: released || agreed ? RELEASE_VERSION : null,
       }, setProgress);
+      setVideoId(id);
       // Remember the release and the handle on the person's own profile, so the next upload
-      // does not ask again. A courtesy: the video already carries both.
-      const remember = { ...(needsRelease && agreed ? { release_version: RELEASE_VERSION } : {}), ...(handle && handle !== myInstagram ? { instagram_handle: handle } : {}) };
+      // does not ask again. A courtesy: the video already carries both. Not for someone under
+      // 18: they are asked with every video, and the adult wording when they are grown.
+      const remember = sure === "minor" ? {} : { ...(!released && agreed ? { release_version: RELEASE_VERSION } : {}), ...(handle && handle !== myInstagram ? { instagram_handle: handle } : {}) };
       if (Object.keys(remember).length) await supabase.from("profiles").update(remember).eq("id", session.user.id).then(() => {}, () => {});
       setUploading(false);
       go("done");
@@ -220,7 +310,7 @@ function Flow({ areas, myTeams, signedIn, released, myInstagram, draft, onStartF
 
       {showProgress && (
         <div className="mb-5 flex items-center gap-3">
-          <button onClick={step === "consent" && consentIdx > 0 ? () => { setError(""); setConsentIdx((i) => i - 1); } : back} aria-label="Back" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-xl">‹</button>
+          <button onClick={step === "consent" && idx > 0 ? () => { setError(""); setConsentIdx(idx - 1); } : back} aria-label="Back" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-xl">‹</button>
           <div className="flex flex-1 gap-1.5">
             {ORDER.slice(1, 7).map((s, i) => <span key={s} className={`h-1 flex-1 rounded-full ${i <= stepIdx - 1 ? "bg-amber-400" : "bg-white/15"}`} />)}
           </div>
@@ -243,33 +333,93 @@ function Flow({ areas, myTeams, signedIn, released, myInstagram, draft, onStartF
         </div>
       )}
 
-      {step === "consent" && consentIdx < CONSENT.length && (
+      {step === "consent" && screen.kind === "text" && (
         <div className="flex flex-1 flex-col">
           <div className="flex flex-1 flex-col items-center justify-center text-center">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Before you start · {consentIdx + 1} of {consentScreens}</p>
-            <p className="mt-5 text-2xl font-semibold leading-snug">{CONSENT[consentIdx]}</p>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Before you start · {idx + 1} of {consentScreens}</p>
+            <p className="mt-5 text-2xl font-semibold leading-snug">{screen.text}</p>
           </div>
-          <button onClick={() => (consentIdx < consentScreens - 1 ? setConsentIdx((i) => i + 1) : go("hook"))} className="btn-primary py-3.5 text-base">I understand</button>
+          <button onClick={() => advance()} className="btn-primary py-3.5 text-base">I understand</button>
         </div>
       )}
 
-      {/* The release (2026-12-09): asked once per person, a real tick, the wording in src/lib/release.ts and on /terms. */}
-      {step === "consent" && consentIdx >= CONSENT.length && (
+      {/* The birth date (2026-12-18): asked of everyone, in the same words, with nothing on the screen about what the answer changes. */}
+      {step === "consent" && screen.kind === "age" && (
+        <div className="flex flex-1 flex-col" data-age>
+          <div className="flex flex-1 flex-col justify-center">
+            <p className="text-center text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Before you start · {idx + 1} of {consentScreens}</p>
+            <h2 className="mt-5 text-center text-2xl font-bold">When were you born?</h2>
+            <p className="mt-1 text-center text-sm text-neutral-400">We ask everyone who sends a video.</p>
+            <div className="mt-6 grid grid-cols-[1.4fr_0.8fr_1fr] gap-2">
+              <label className="block">
+                <span className="mb-1 block text-xs text-neutral-400">Month</span>
+                <select aria-label="Month" className="input border-white/15 bg-white/5 text-white" style={{ colorScheme: "dark" }} value={born.m} onChange={(e) => { setError(""); setBorn((b) => ({ ...b, m: e.target.value })); }}>
+                  <option value="">Month</option>
+                  {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs text-neutral-400">Day</span>
+                <select aria-label="Day" className="input border-white/15 bg-white/5 text-white" style={{ colorScheme: "dark" }} value={born.d} onChange={(e) => { setError(""); setBorn((b) => ({ ...b, d: e.target.value })); }}>
+                  <option value="">Day</option>
+                  {Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs text-neutral-400">Year</span>
+                <select aria-label="Year" className="input border-white/15 bg-white/5 text-white" style={{ colorScheme: "dark" }} value={born.y} onChange={(e) => { setError(""); setBorn((b) => ({ ...b, y: e.target.value })); }}>
+                  <option value="">Year</option>
+                  {Array.from({ length: 101 }, (_, i) => { const y = new Date().getFullYear() - i; return <option key={y} value={y}>{y}</option>; })}
+                </select>
+              </label>
+            </div>
+            {error && <p className="mt-3 text-center text-sm text-red-400">{error}</p>}
+          </div>
+          <button onClick={answerAge} disabled={!born.y || !born.m || !born.d} className="btn-primary py-3.5 text-base">Continue</button>
+        </div>
+      )}
+
+      {/* Someone of 13 to 17: what to expect, before they record. */}
+      {step === "consent" && screen.kind === "minor" && (
+        <div className="flex flex-1 flex-col" data-minor-note>
+          <div className="flex flex-1 flex-col items-center justify-center text-center">
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Before you start · {idx + 1} of {consentScreens}</p>
+            <h2 className="mt-5 text-2xl font-bold">You&rsquo;ll need a parent&rsquo;s OK</h2>
+            <p className="mt-3 max-w-xs text-neutral-300">Because you are under 18, a parent or guardian has to say yes before your video can be shared.</p>
+            <p className="mt-3 max-w-xs text-neutral-400">Record and send it as usual. Right after, we ask for their email and help you ask them. Nothing is shared until they agree.</p>
+          </div>
+          <button onClick={() => advance()} className="btn-primary py-3.5 text-base">Got it</button>
+        </div>
+      )}
+
+      {/* The release (2026-12-09): a real tick, the wording in src/lib/release.ts and on /terms. Asked once per adult; someone under 18 is asked with every video, in their own wording. */}
+      {step === "consent" && screen.kind === "release" && (
         <div className="flex flex-1 flex-col" data-release>
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Before you start · {consentScreens} of {consentScreens}</p>
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Before you start · {idx + 1} of {consentScreens}</p>
           <h2 className="mt-3 text-2xl font-bold">{RELEASE_TITLE}</h2>
-          <p className="mt-1 text-sm text-neutral-400">We ask this once.</p>
+          {!minor && <p className="mt-1 text-sm text-neutral-400">We ask this once.</p>}
           <ul className="mt-4 flex list-disc flex-col gap-2 pl-5 text-[15px] leading-snug text-neutral-200">
-            {RELEASE_POINTS.map((p) => <li key={p}>{p}</li>)}
+            {(minor ? RELEASE_POINTS_MINOR : RELEASE_POINTS).map((p) => <li key={p}>{p}</li>)}
           </ul>
           <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-white/20 p-3">
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-amber-400" />
-            <span className="text-sm font-semibold">{RELEASE_AGREE}</span>
+            <span className="text-sm font-semibold">{minor ? RELEASE_AGREE_MINOR : RELEASE_AGREE}</span>
           </label>
           <p className="mt-3 text-xs text-neutral-500">The same words are in our <Link href="/terms" target="_blank" className="underline">terms</Link>.</p>
           <div className="mt-auto pt-6">
-            <button onClick={() => go("hook")} disabled={!agreed} className="btn-primary w-full py-3.5 text-base">Continue</button>
+            <button onClick={() => advance()} disabled={!agreed} className="btn-primary w-full py-3.5 text-base">Continue</button>
           </div>
+        </div>
+      )}
+
+      {/* Under 13 (2026-12-18): nobody under 13 takes part. A kind stop, with no way on. */}
+      {step === "tooyoung" && (
+        <div className="flex flex-1 flex-col items-center justify-center text-center" data-too-young>
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Assigned To Labor</p>
+          <h1 className="mt-2 text-2xl font-bold">Thank you for wanting to share</h1>
+          <p className="mt-3 max-w-xs text-neutral-300">You need to be 13 or older to send a video here.</p>
+          <p className="mt-2 max-w-xs text-neutral-400">We would love to hear from you when you are.</p>
+          <Link href="/" className="mt-9 text-sm text-neutral-500">Back to home</Link>
         </div>
       )}
 
@@ -344,14 +494,16 @@ function Flow({ areas, myTeams, signedIn, released, myInstagram, draft, onStartF
             <span className="mb-1 block text-xs text-neutral-400">Your first name (optional)</span>
             <input className="input border-white/15 bg-white/5 text-white" value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" />
           </label>
-          <label className="mt-5 flex cursor-pointer items-start gap-3" data-collab>
-            <input type="checkbox" checked={collab} onChange={(e) => setCollab(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-amber-400" />
-            <span className="text-sm">
-              Would you like us to collaborate with your personal account when we post this?
-              <span className="mt-0.5 block text-xs text-neutral-400">Instagram sends your account an invite when the video is posted. Accept it and the Reel shows on your profile too.</span>
-            </span>
-          </label>
-          {collab && (
+          {!minor && (
+            <label className="mt-5 flex cursor-pointer items-start gap-3" data-collab>
+              <input type="checkbox" checked={collab} onChange={(e) => setCollab(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-amber-400" />
+              <span className="text-sm">
+                Would you like us to collaborate with your personal account when we post this?
+                <span className="mt-0.5 block text-xs text-neutral-400">Instagram sends your account an invite when the video is posted. Accept it and the Reel shows on your profile too.</span>
+              </span>
+            </label>
+          )}
+          {collab && !minor && (
             <label className="mt-3 block">
               <span className="mb-1 block text-xs text-neutral-400">Your Instagram handle</span>
               <input className="input border-white/15 bg-white/5 text-white" value={instagram} onChange={(e) => setInstagram(e.target.value)} placeholder="@yourname" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
@@ -361,7 +513,7 @@ function Flow({ areas, myTeams, signedIn, released, myInstagram, draft, onStartF
           <div className="mt-6 flex flex-col gap-2">
             <button onClick={() => go("record")} disabled={!languageReady || !collabReady} className="btn-primary py-3.5 text-base">Record now</button>
             <button onClick={() => fileRef.current?.click()} disabled={!languageReady || !collabReady} className="btn border border-white/20 py-3 text-white">Upload a video I already have</button>
-            {collab && !handle && !instagram.trim() && <p className="text-center text-xs text-neutral-400">Add your Instagram handle, or untick the box.</p>}
+            {collab && !minor && !handle && !instagram.trim() && <p className="text-center text-xs text-neutral-400">Add your Instagram handle, or untick the box.</p>}
           </div>
           {error && <p className="mt-3 text-center text-sm text-red-400">{error}</p>}
         </StepShell>
@@ -411,7 +563,36 @@ function Flow({ areas, myTeams, signedIn, released, myInstagram, draft, onStartF
         </div>
       )}
 
-      {step === "done" && (
+      {/* Someone of 13 to 17 (2026-12-18): the video is in, and waits for a parent. The next thing is to ask them. */}
+      {step === "done" && minor && (
+        <div className="flex flex-1 flex-col" data-done-minor>
+          <div className="text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-400/15 text-2xl">✓</div>
+            <h2 className="mt-4 text-2xl font-bold">Thank you</h2>
+            <p className="mx-auto mt-2 max-w-xs text-neutral-400">Your video is saved. It stays private until a parent or guardian says yes.</p>
+          </div>
+          <div className="mt-6">
+            {videoId && <ParentAsk videoId={videoId} teamName={selectedTeam?.name ?? areaForLanguage(areas, normalizeLanguage(language))?.name ?? null} tone="dark" sentTo={null} sendsLeft={3} />}
+          </div>
+          <p className="mt-5 text-center text-sm text-neutral-400">
+            You can also do this later, on this phone, from{" "}
+            <Link href="/my/videos" className="text-amber-400 underline underline-offset-2">My videos</Link>.
+          </p>
+          {!signedIn && (emailState === "sent" ? (
+            <p className="mt-6 rounded-xl bg-white/5 p-4 text-sm">Check your email for a link that attaches this video to your account.</p>
+          ) : (
+            <form onSubmit={attachEmail} className="mt-6 w-full">
+              <p className="mb-2 text-sm text-neutral-300">Want us to tell you when they answer? Add <b>your own</b> email.</p>
+              <input className="input border-white/15 bg-white/5 text-white" type="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <button className="btn mt-2 w-full border border-white/20 py-3 text-white" disabled={emailState === "busy" || !email}>Keep me posted</button>
+              {emailError && <p className="mt-2 text-sm text-red-400">{emailError}</p>}
+            </form>
+          ))}
+          <Link href="/" className="mt-6 text-center text-sm text-neutral-500">Done</Link>
+        </div>
+      )}
+
+      {step === "done" && !minor && (
         <div className="flex flex-1 flex-col items-center justify-center text-center">
           <div className="flex h-16 w-16 items-center justify-center rounded-full bg-amber-400/15 text-3xl">✓</div>
           <h2 className="mt-5 text-2xl font-bold">Thank you</h2>

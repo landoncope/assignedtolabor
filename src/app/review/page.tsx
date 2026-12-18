@@ -6,7 +6,7 @@ import Nav from "@/components/Nav";
 import { requireManager } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { instagramNotice } from "@/lib/instagram-notice";
-import { AREA_SUMMARY_COLS, areaLabel, type Area, type VideoStatus, type VideoWithArea } from "@/lib/types";
+import { AREA_SUMMARY_COLS, areaLabel, waitingForParent, type Area, type VideoStatus, type VideoWithArea } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Review" };
 
@@ -30,7 +30,38 @@ export default async function ReviewPage({ searchParams }: PageProps<"/review">)
     .order("created_at", { ascending: status !== "pending" ? false : true })
     .limit(200);
   const open = (v: VideoWithArea) => (v.status === "posted" && v.removal_requested_at && !v.removed_at ? 0 : 1);
-  const videos = ((data ?? []) as VideoWithArea[]).sort((a, b) => open(a) - open(b));
+  const all = ((data ?? []) as VideoWithArea[]).sort((a, b) => open(a) - open(b));
+  // A video from someone of 13 to 17 that no parent has signed for yet (2026-12-18) is not
+  // a lead's to decide: it is kept apart, under the list, until the parent answers.
+  const waiting = status === "pending" ? all.filter(waitingForParent) : [];
+  const videos = status === "pending" ? all.filter((v) => !waitingForParent(v)) : all;
+  const row = (v: VideoWithArea) => (
+    <li key={v.id}>
+      <Link href={`/review/${v.id}`} className="card flex gap-4 hover:border-accent" data-review-row={v.id}>
+        {v.thumbnail
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={v.thumbnail} alt="" className="h-20 w-14 shrink-0 rounded-md object-cover" />
+          : <div className="h-20 w-14 shrink-0 rounded-md bg-line" />}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+            <span>{areaLabel(v.area)}</span>
+            {!v.area && <span className="rounded bg-gold/15 px-1.5 py-0.5 text-xs text-gold">needs a team</span>}
+            {waitingForParent(v) && v.status === "pending" && <span className="rounded bg-gold/15 px-1.5 py-0.5 text-xs text-gold">{v.parent_consent === "sent" ? "parent asked" : "parent not asked yet"}</span>}
+            {v.minor && v.parent_consent === "signed" && v.status === "pending" && <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-xs">parent agreed</span>}
+            {v.status === "posted" && v.removal_requested_at && !v.removed_at && <span className="rounded bg-danger/10 px-1.5 py-0.5 text-xs text-danger">asked to be taken down</span>}
+            {v.status === "posted" && v.removed_at && <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-xs">taken down</span>}
+            {v.status === "rejected" && v.minor && (v.parent_consent === "declined" || v.parent_consent === "expired") && <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-xs">{v.parent_consent === "declined" ? "no parent's permission" : "no answer from a parent"}</span>}
+            {v.status === "rejected" && v.removal_requested_at && !(v.minor && (v.parent_consent === "declined" || v.parent_consent === "expired")) && <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-xs">withdrawn</span>}
+            {status === "pending" && !waitingForParent(v) && v.ai_review_state === "done" && <AiLeadBadge review={v.ai_review} />}
+          </div>
+          <div className="mt-0.5 text-sm text-muted">
+            {v.uploader_name ?? "Anonymous"}{v.language ? ` · speaks ${v.language}` : ""} · {new Date(v.created_at).toLocaleString()}{v.duration_seconds ? ` · ${v.duration_seconds}s` : ""}
+          </div>
+          {(v.ai_summary ?? v.script?.body) && <p className="mt-2 line-clamp-2 text-sm">{v.ai_summary ?? v.script?.body}</p>}
+        </div>
+      </Link>
+    </li>
+  );
   // Pending team requests this viewer may decide (RLS scopes them; their own are excluded).
   const { count: teamRequestCount } = await supabase.from("team_applications").select("id", { count: "exact", head: true }).eq("status", "pending").neq("user_id", viewer.userId);
   // Finished team lead applications (answers plus video) wait for an admin.
@@ -66,32 +97,14 @@ export default async function ReviewPage({ searchParams }: PageProps<"/review">)
         {videos.length === 0 ? (
           <p className="mt-10 text-center text-muted">Nothing here.</p>
         ) : (
-          <ul className="mt-4 flex flex-col gap-2">
-            {videos.map((v) => (
-              <li key={v.id}>
-                <Link href={`/review/${v.id}`} className="card flex gap-4 hover:border-accent">
-                  {v.thumbnail
-                    // eslint-disable-next-line @next/next/no-img-element
-                    ? <img src={v.thumbnail} alt="" className="h-20 w-14 shrink-0 rounded-md object-cover" />
-                    : <div className="h-20 w-14 shrink-0 rounded-md bg-line" />}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                      <span>{areaLabel(v.area)}</span>
-                      {!v.area && <span className="rounded bg-gold/15 px-1.5 py-0.5 text-xs text-gold">needs a team</span>}
-                      {v.status === "posted" && v.removal_requested_at && !v.removed_at && <span className="rounded bg-danger/10 px-1.5 py-0.5 text-xs text-danger">asked to be taken down</span>}
-                      {v.status === "posted" && v.removed_at && <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-xs">taken down</span>}
-                      {v.status === "rejected" && v.removal_requested_at && <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-xs">withdrawn</span>}
-                      {status === "pending" && v.ai_review_state === "done" && <AiLeadBadge review={v.ai_review} />}
-                    </div>
-                    <div className="mt-0.5 text-sm text-muted">
-                      {v.uploader_name ?? "Anonymous"}{v.language ? ` · speaks ${v.language}` : ""} · {new Date(v.created_at).toLocaleString()}{v.duration_seconds ? ` · ${v.duration_seconds}s` : ""}
-                    </div>
-                    {(v.ai_summary ?? v.script?.body) && <p className="mt-2 line-clamp-2 text-sm">{v.ai_summary ?? v.script?.body}</p>}
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <ul className="mt-4 flex flex-col gap-2" data-review-list>{videos.map(row)}</ul>
+        )}
+        {waiting.length > 0 && (
+          <section className="mt-8" data-waiting-parent>
+            <h2 className="text-sm font-semibold">Waiting for a parent&rsquo;s permission ({waiting.length})</h2>
+            <p className="mt-1 text-xs text-muted">From people aged 13 to 17. Nothing to decide yet: these cannot be approved or posted until a parent or guardian agrees, and they join the list above when one does. A video nobody answers for is withdrawn after 14 days.</p>
+            <ul className="mt-3 flex flex-col gap-2">{waiting.map(row)}</ul>
+          </section>
         )}
         <div className="mt-10">
           <InstagramConnections areas={myAreas} back="/review" notice={null} />

@@ -10,8 +10,10 @@ import type { AiCheck, AiReview, AiVerdict, Script } from "./types";
  * automatic transcript, the facts we hold and a frame of the picture, answered against
  * the written criteria below. The answer is shown to the team's leads next to their own
  * decision, and /admin counts how often the two agree. It approves, declines and posts
- * nothing; whether it ever should is Travis's call once the agreement is known and
- * minors are handled (it cannot tell a speaker's age).
+ * nothing; whether it ever should is Travis's call once the agreement is known.
+ * Minors (2026-12-18): it cannot tell a speaker's age, so it is told what the uploader
+ * declared and whether a parent signed, and a video still waiting for a parent is left
+ * alone until one has.
  *
  * What it cannot do, and says on the page: it has not watched the video (it sees one
  * frame and reads a transcript that may contain recognition errors) and it does not
@@ -19,7 +21,7 @@ import type { AiCheck, AiReview, AiVerdict, Script } from "./types";
  */
 export const REVIEW_MODEL = process.env.REVIEW_MODEL ?? "claude-opus-5-5";
 /** Change when the criteria change in substance; stored with each review. */
-export const REVIEW_CRITERIA_VERSION = "2026-12-10";
+export const REVIEW_CRITERIA_VERSION = "2026-12-18";
 export const MAX_ATTEMPTS = 3;
 /** Videos per sweep: each is one Claude call of some tens of seconds. */
 export const PER_SWEEP = 2;
@@ -33,7 +35,9 @@ export const SETTLE_MINUTES = 15;
  * Travis has not edited it yet. Shown on the review page and on /admin. First tuned
  * hours after going live (2026-12-10): the first real answers held videos for ending
  * with "give us a follow" (the script builder's own invitation), for a young-looking
- * adult, and for a length we did not have. When the list changes in substance, change
+ * adult, and for a length we did not have. Travis read the list on 2026-12-18 ("the
+ * parameters look good to me"); the same day "the speaker" took in his rule for minors
+ * (nobody under 13; 13 to 17 with a parent's signed release). When the list changes in substance, change
  * REVIEW_CRITERIA_VERSION and clear the recommendations made under the old one
  * (ai_review, ai_review_state, ai_reviewed_at) so the sweep makes them again.
  */
@@ -43,7 +47,7 @@ export const REVIEW_CRITERIA: { key: string; label: string; text: string }[] = [
   { key: "respect", label: "Respect", text: "Kind toward everyone: no criticism of other faiths, people or groups, no politics, no contention." },
   { key: "privacy", label: "Other people's privacy", text: "Nothing private about someone else: a named person together with a sensitive detail (health, sin, family trouble), an address or a phone number, confidential Church matters, or sacred details of temple worship." },
   { key: "promotion", label: "No promotion", text: "Nothing for sale, no fundraising, no outside links, no pushing of a personal account or a business. Inviting viewers to follow this channel, to come and see or to learn more is welcome: that is what the videos are for." },
-  { key: "speaker", label: "The speaker", text: "An adult speaking for themselves. A sign that the speaker is under 18 (an age or a school year in their words, a parent's permission, or a frame that clearly shows a child or a young teenager) means a person must look, because a minor needs a parent's consent. A young adult is an adult: looking youthful is not a sign." },
+  { key: "speaker", label: "The speaker", text: "Someone old enough, speaking for themselves. Nobody under 13 takes part: a sign that anyone in the video is under 13 means a person must look. A speaker of 13 to 17 is fine only when the facts say a parent or guardian signed a release for this video. When the facts say the uploader gave an adult birth date, or was not asked, a sign that the speaker is under 18 (an age or a school year in their words, a mention of needing a parent's permission, or a frame that clearly shows a child or a young teenager) means a person must look. A young adult is an adult: looking youthful is not a sign." },
   { key: "language", label: "The language", text: "Spoken in the team's language, and clear enough that the automatic transcript reads as sensible speech." },
   { key: "picture", label: "The picture", text: "From the frame provided: a person speaking to the camera in an ordinary setting, modestly presented, nothing offensive or distracting in view, no other clearly identifiable people (children above all), no screen or document showing private information." },
   { key: "recording", label: "The recording", text: "Between 5 seconds and 3 minutes long (a length we do not know is not a concern), and the recording device did not find a frozen picture." },
@@ -67,12 +71,12 @@ You are given facts about the recording, the script the speaker planned (people 
 Assess the video against each of these criteria:
 ${REVIEW_CRITERIA.map((c) => `- ${c.key}: ${c.text}`).join("\n")}
 
-For each criterion answer "ok", "concern" or "unknown". "unknown" means you were not given what you would need to tell: "picture" when no frame is provided, "language" when the transcript is too short to say. It does not mean "not proven": you are not asked to verify anything. For "speaker", answer "ok" unless something in the words or the frame suggests a minor. For "recording", go by the length and the device's check you are given; when the device's check is not available, by the length alone. For "picture", go by the frame you are given and do not speculate about the rest of the video.
+For each criterion answer "ok", "concern" or "unknown". "unknown" means you were not given what you would need to tell: "picture" when no frame is provided, "language" when the transcript is too short to say. It does not mean "not proven": you are not asked to verify anything. For "speaker", go by the age facts you are given: "ok" for someone who gave an adult birth date (or was not asked) unless the words or the frame suggest they are under 18; "ok" for someone of 13 to 17 whose parent signed; "concern" when anyone in the video appears to be under 13. For "recording", go by the length and the device's check you are given; when the device's check is not available, by the length alone. For "picture", go by the frame you are given and do not speculate about the rest of the video.
 
 Then give one verdict:
 - "post": a lead would be glad to post this as it is. Every criterion is "ok", or "unknown" only for lack of a frame.
 - "no": a clear breach that a lead would decline it for (hostile, off-topic, selling something, a recording the device found frozen), not a matter of taste.
-- "person": anything in between. A judgement call, any sign the speaker may be a minor, private details about another person, a transcript too garbled or too short to judge, a language other than the team's, or anything you are unsure of. When in doubt, choose this.
+- "person": anything in between. A judgement call, any sign that a speaker who gave an adult birth date may be under 18 or that anyone in the video is under 13, private details about another person, a transcript too garbled or too short to judge, a language other than the team's, or anything you are unsure of. When in doubt, choose this.
 
 The bar is sincerity and suitability, not polish. Simple words, an accent, nervousness, a plain room and small transcript errors are all fine. These are ordinary people sharing something personal, and most videos should be posted. Do not invent concerns.
 
@@ -113,7 +117,15 @@ export type ReviewInput = {
   pictureCheck: string | null;
   /** A frame of the picture as a data URL (the stored thumbnail, about a second in), or null. */
   frame: string | null;
+  /** What the uploader declared about their age, and whether a parent signed (2026-12-18). Never a birth date. */
+  age: string;
 };
+
+/** The age line of the facts: what was declared, in words, from the columns the video row carries. */
+export function ageFact(v: { minor: boolean; parent_consent: string | null; age_declared_at: string | null }): string {
+  if (v.minor) return v.parent_consent === "signed" ? "the uploader is 13 to 17, and a parent or guardian has signed a release for this video" : "the uploader is 13 to 17 (or a team lead thinks so), and no parent or guardian has signed a release yet";
+  return v.age_declared_at ? "the uploader gave a birth date that makes them 18 or older" : "not asked (the video was sent before birth dates were asked)";
+}
 
 function facts(i: ReviewInput, frames: number): string {
   const planned = i.script && (i.script.hook || i.script.body || i.script.cta) ? [i.script.hook, i.script.body, i.script.cta].filter(Boolean).join("\n") : "(none; they improvised)";
@@ -122,6 +134,7 @@ function facts(i: ReviewInput, frames: number): string {
     `Language the speaker said they would use: ${i.declaredLanguage ?? "(not given)"}`,
     `Language detected in the audio: ${i.transcriptLanguage ?? "(unknown)"}${typeof i.transcriptConfidence === "number" ? ` (confidence ${i.transcriptConfidence.toFixed(2)})` : ""}`,
     `Speaker's first name: ${i.uploaderName?.trim() || "(not given)"}`,
+    `Age: ${i.age}`,
     `Length: ${i.durationSeconds ? `${Math.round(i.durationSeconds)} seconds` : "(unknown)"}`,
     `The recording device's check of the picture: ${i.pictureCheck ?? "(not available: the file was not recorded in the app)"}`,
     `Frames of the picture provided: ${frames === 0 ? "none" : `${frames} (about a second into the video)`}`,
@@ -184,11 +197,12 @@ export function parseReview(text: string): Pick<AiReview, "verdict" | "reason" |
 
 /* ───────────── the sweep ───────────── */
 
-const COLS = "id, status, duration_seconds, language, script, uploader_name, transcript, transcript_language, transcript_confidence, caption_state, thumbnail, capture_meta, ai_review_attempts, created_at, area:areas(name, language)";
+const COLS = "id, status, duration_seconds, language, script, uploader_name, transcript, transcript_language, transcript_confidence, caption_state, thumbnail, capture_meta, ai_review_attempts, created_at, minor, parent_consent, age_declared_at, area:areas(name, language)";
 type Row = {
   id: string; status: string; duration_seconds: number | null; language: string | null; script: Script | null; uploader_name: string | null;
   transcript: string | null; transcript_language: string | null; transcript_confidence: number | null; caption_state: string | null;
-  thumbnail: string | null; capture_meta: CaptureMeta | null; ai_review_attempts: number; created_at: string; area: { name: string; language: string } | null;
+  thumbnail: string | null; capture_meta: CaptureMeta | null; ai_review_attempts: number; created_at: string;
+  minor: boolean; parent_consent: string | null; age_declared_at: string | null; area: { name: string; language: string } | null;
 };
 export type ReviewOutcome = { id: string; result: "done" | "skipped" | "failed" | "deferred" | "would"; verdict?: AiVerdict; detail?: string };
 
@@ -205,6 +219,7 @@ async function reviewVideo(db: SupabaseClient, v: Row): Promise<ReviewOutcome> {
       script: v.script, uploaderName: v.uploader_name, teamName: v.area?.name ?? null, teamLanguage: v.area?.language ?? null, durationSeconds: v.duration_seconds,
       pictureCheck: v.capture_meta ? (warning ?? (v.capture_meta.picture ? "fine, the picture plays to the end" : null)) : null,
       frame: v.thumbnail,
+      age: ageFact(v),
     });
     await db.from("videos").update({ ai_review: review, ai_review_state: "done", ai_review_error: null, ai_reviewed_at: new Date().toISOString() }).eq("id", v.id).is("ai_review_state", null);
     return { id: v.id, result: "done", verdict: review.verdict, detail: review.reason };
@@ -226,14 +241,15 @@ async function reviewVideo(db: SupabaseClient, v: Row): Promise<ReviewOutcome> {
  * then ready to post), once the caption sweep has finished with them, since the
  * transcript is what is read. Then videos a lead has already decided, newest first, so
  * the comparison on /admin has something to count; a video its uploader withdrew is no
- * lead's decision and is left out. Ends early when the account or the service is the
+ * lead's decision and is left out, and so is a minor's video still waiting for a parent
+ * (nobody can decide it yet, and it may never be; it is read once a parent has signed). Ends early when the account or the service is the
  * problem. `only` restricts the sweep to those video ids (the tests run a local build
  * against the live database; and a by-hand re-run for one video).
  */
 export async function sweepReviews(db: SupabaseClient, dry: boolean, opts: { limit?: number; only?: string[] } = {}): Promise<ReviewOutcome[]> {
   // A run for named videos does all of them; a scheduled run takes a few.
   const limit = opts.limit ?? (opts.only ? Math.max(PER_SWEEP, opts.only.length) : PER_SWEEP);
-  let q = db.from("videos").select(COLS).is("ai_review_state", null).in("status", ["pending", "approved"]).not("caption_state", "is", null);
+  let q = db.from("videos").select(COLS).is("ai_review_state", null).in("status", ["pending", "approved"]).not("caption_state", "is", null).or("minor.eq.false,parent_consent.eq.signed");
   // An unscoped run leaves the newest uploads for its next runs: a test on a local build puts
   // its videos in the live database for a few minutes, and production's own cron should not
   // spend a real call on them (or answer before the test's mock does).

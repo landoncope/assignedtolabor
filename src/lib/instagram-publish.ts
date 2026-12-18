@@ -34,8 +34,10 @@ type VideoRow = {
   // the render step (2026-11-01)
   caption_cues: unknown; captions_on: boolean; headline: string | null;
   render_state: string | null; render_path: string | null; render_key: string | null; render_meta: RenderMeta | null;
+  // a parent's permission (2026-12-18)
+  minor: boolean; parent_consent: string | null;
 };
-const VIDEO_COLS = "id, area_id, status, storage_path, file_purged_at, duration_seconds, file_size, script, publish_state, publish_container_id, publish_requested_by, publish_attempts, post_caption, ai_caption, post_url, publish_error, post_collaborators, capture_meta, caption_cues, captions_on, headline, render_state, render_path, render_key, render_meta";
+const VIDEO_COLS = "id, area_id, status, storage_path, file_purged_at, duration_seconds, file_size, script, publish_state, publish_container_id, publish_requested_by, publish_attempts, post_caption, ai_caption, post_url, publish_error, post_collaborators, capture_meta, caption_cues, captions_on, headline, render_state, render_path, render_key, render_meta, minor, parent_consent";
 
 type AccountRow = { area_id: string; ig_user_id: string; username: string | null; access_token: string; token_expires_at: string | null };
 
@@ -174,6 +176,9 @@ async function startPublishLocked(db: Db, v: VideoRow): Promise<PublishOutcome> 
   // browser session queueing its own row (20261209100000_guard_video_insert.sql); this
   // is the second lock on the same door.
   if (v.status !== "approved") return fail(db, v.id, "This video has not been approved, so it was not posted.");
+  // Nor one from someone under 18 that no parent has signed for (2026-12-18). The database
+  // refuses to approve or queue such a row for any caller; this is the third lock.
+  if (v.minor && v.parent_consent !== "signed") return fail(db, v.id, "This video is waiting for a parent's permission, so it was not posted.");
   if (!v.area_id) return fail(db, v.id, "This video has no team, so there is no Instagram account to post to.");
   const acct = await loadAccount(db, v.area_id);
   if (!acct) return fail(db, v.id, "This team has no Instagram account connected.");

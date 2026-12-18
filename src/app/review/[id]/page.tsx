@@ -5,14 +5,15 @@ import { AiLeadCard } from "@/components/AiLead";
 import Nav from "@/components/Nav";
 import VideoPlayer from "@/components/VideoPlayer";
 import { requireManager } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { reviewConfigured } from "@/lib/ai-review";
 import { captionsConfigured } from "@/lib/captions";
 import { isCueList } from "@/lib/caption-cues";
 import { describeCapture, pictureWarning } from "@/lib/capture-meta";
-import { RELEASE_VERSION } from "@/lib/release";
+import { RELEASE_FIRST_ASKED } from "@/lib/release";
 import { renderCurrent } from "@/lib/render-state";
-import { AREA_SUMMARY_COLS, areaLabel, STATUS_LABEL, type Area, type VideoWithArea } from "@/lib/types";
+import { AREA_SUMMARY_COLS, areaLabel, STATUS_LABEL, waitingForParent, type Area, type VideoWithArea } from "@/lib/types";
 import ReviewActions from "./ReviewActions";
 
 export const metadata: Metadata = { title: "Review video" };
@@ -38,6 +39,12 @@ export default async function ReviewVideoPage({ params }: PageProps<"/review/[id
   // What the render step draws (2026-11-01), previewed over the player: for a video still to
   // be posted, its current cues and headline; for a posted one, only what was drawn into it.
   const cues = v.captions_on && isCueList(v.caption_cues) ? v.caption_cues : [];
+  // Whose word the "under 18" is: the uploader's own birth date, or a lead's doubt ("looks under 18"),
+  // which a lead can also undo. That mark lives with the consent record, which no browser session
+  // reads; RLS has just shown this viewer the video, so the server may look it up for them.
+  const { data: consentRow } = v.minor ? await createAdminClient().from("video_consents").select("flagged_at").eq("video_id", v.id).maybeSingle() : { data: null };
+  const leadHeld = !!(consentRow as { flagged_at: string | null } | null)?.flagged_at;
+  const who = leadHeld ? "A team lead thinks this person may be under 18." : "Aged 13 to 17.";
   const overlay = v.status === "posted"
     ? (v.render_meta ? { cues: v.render_meta.cues ? cues : [], headline: v.render_meta.headline ? (v.headline ?? null) : null } : null)
     : v.status === "rejected" ? null : { cues, headline: (v.headline ?? v.ai_headline ?? "").trim() || null };
@@ -63,9 +70,19 @@ export default async function ReviewVideoPage({ params }: PageProps<"/review/[id
               <p className="mt-1 text-xs text-muted" data-release>
                 {v.release_version
                   ? <>Release agreed{v.release_accepted_at ? ` ${new Date(v.release_accepted_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : ""} (permission to use their words, voice, image and likeness).</>
-                  : v.created_at.slice(0, 10) < RELEASE_VERSION
-                    ? <>Sent before the release was asked ({RELEASE_VERSION}); it came in under the earlier consent screens.</>
+                  : v.created_at.slice(0, 10) < RELEASE_FIRST_ASKED
+                    ? <>Sent before the release was asked ({RELEASE_FIRST_ASKED}); it came in under the earlier consent screens.</>
                     : <span className="font-semibold text-gold">No release on file for this upload.</span>}
+              </p>
+              {/* Age and a parent's permission (2026-12-18). The birth date itself is not ours to show: only what it means. */}
+              <p className="mt-1 text-xs text-muted" data-consent>
+                {v.minor
+                  ? v.parent_consent === "signed"
+                    ? <>{who} <b className="text-foreground">Parent&rsquo;s permission: {v.parent_signed_name ?? "given"}{v.parent_signed_at ? `, ${new Date(v.parent_signed_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : ""}.</b></>
+                    : v.parent_consent === "declined" ? <>{who} A parent or guardian did not give permission.</>
+                    : v.parent_consent === "expired" ? <>{who} No parent or guardian answered within 14 days.</>
+                    : <span className="font-semibold text-gold">{who} Waiting for a parent&rsquo;s permission: {v.parent_asked_at ? `asked ${new Date(v.parent_asked_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : "not asked yet (the person has not given a parent's email)"}.</span>
+                  : v.age_declared_at ? <>Gave a birth date that makes them 18 or older.</> : <>Sent before birth dates were asked (2026-12-18).</>}
               </p>
               {v.uploader_instagram && (
                 <p className="mt-1 text-xs text-muted" data-uploader-instagram>Asked to be a collaborator on the post as <a href={`https://www.instagram.com/${v.uploader_instagram}/`} target="_blank" rel="noreferrer" className="text-accent underline">@{v.uploader_instagram}</a>.</p>
@@ -111,12 +128,12 @@ export default async function ReviewVideoPage({ params }: PageProps<"/review/[id
             )}
             <AiLeadCard
               review={v.ai_review_state === "done" ? v.ai_review : null}
-              waiting={reviewConfigured() && v.ai_review_state === null && (v.status === "pending" || v.status === "approved")}
+              waiting={reviewConfigured() && v.ai_review_state === null && (v.status === "pending" || v.status === "approved") && !waitingForParent(v)}
               error={v.ai_review_state === "failed" || v.ai_review_state === "skipped" ? v.ai_review_error : null}
             />
             {v.uploader_note && <div className="card"><div className="label">Note from uploader</div><p className="text-sm">{v.uploader_note}</p></div>}
             {v.rejection_note && <div className="card"><div className="label">{v.removal_requested_at && v.status === "rejected" ? "Withdrawn" : "Reason not selected"}</div><p className="text-sm">{v.rejection_note}{v.removal_reason && v.status === "rejected" ? ` Their words: “${v.removal_reason}”` : ""}</p></div>}
-            <ReviewActions video={v} areas={(areas ?? []) as Area[]} caption={caption} isAdmin={viewer.isAdmin} canConnect={viewer.isAdmin || (!!v.area_id && viewer.managedAreaIds.includes(v.area_id))} canPrepare={captionsConfigured() && !!v.storage_path && !v.file_purged_at} renderCurrent={renderCurrent(v)} />
+            <ReviewActions video={v} areas={(areas ?? []) as Area[]} caption={caption} isAdmin={viewer.isAdmin} canConnect={viewer.isAdmin || (!!v.area_id && viewer.managedAreaIds.includes(v.area_id))} canPrepare={captionsConfigured() && !!v.storage_path && !v.file_purged_at} renderCurrent={renderCurrent(v)} leadHeld={leadHeld} />
           </div>
         </div>
       </main>

@@ -6,12 +6,14 @@ export const metadata: Metadata = { title: "Privacy policy" };
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy policy" updated="December 9, 2026">
-      <p>Assigned To Labor (&ldquo;we&rdquo;) helps people share short videos about their faith. This page explains what we collect and how we use it.</p>
+    <LegalPage title="Privacy policy" updated="December 18, 2026">
+      <p>Assigned To Labor (&ldquo;we&rdquo;), a project of The Holy Rebellion, a 501(c)(3) nonprofit based in Pleasant Grove, Utah, helps people share short videos about their faith. This page explains what we collect and how we use it.</p>
       <h2>What we collect</h2>
       <ul>
         <li><b>Videos you submit</b>, along with the script you built, the language and team you chose, and the first name you enter, if any.</li>
         <li><b>Your agreement to the release</b> (the permission to share your video, set out in our <Link href="/terms#release" className="text-accent underline">terms</Link>): which wording you agreed to and when, kept with each video it covers.</li>
+        <li><b>Your date of birth</b>, asked before every video, to apply our age rules (nobody under 13; a parent&rsquo;s permission from 13 to 17; see our <Link href="/terms#age" className="text-accent underline">terms</Link>). It is kept with the record of the video it was given for, and with your account so we need not ask again. The volunteers on a team never see it: they see only whether a video is from someone under 18 and whether a parent has agreed. If the date you give makes you under 13 we do not keep it; we only stop that phone or session from sending a video for a day.</li>
+        <li><b>A parent&rsquo;s or guardian&rsquo;s name and email address</b>, given by someone aged 13 to 17 so that we can ask for permission to share their video. We use the address only to send that request and one reminder. If the parent agrees, we keep their name, the time, the wording they agreed to and the internet address the answer came from, as the record of their permission; the team&rsquo;s leads see the name and the date. If the parent says no, if nobody answers within 14 days, or if the video is withdrawn or not selected first, the address is deleted.</li>
         <li><b>Your Instagram username</b>, if you ask us to invite your own account as a collaborator when your video is posted. It is passed to Instagram with the post, which sends your account the invitation, and it is kept on your profile so the next upload can offer it again. You can clear it under About you.</li>
         <li><b>Your email address</b> if you sign in or ask to be kept posted. If you sign in with Google, we receive your name and email from Google.</li>
         <li><b>A team lead application</b>, if you apply to lead a team: your name, email address, phone number, the language and audience you want to serve, your reasons, and the short video you record for the application.</li>
@@ -29,6 +31,7 @@ export default function PrivacyPage() {
       <ul>
         <li>Volunteer leads of the team your video goes to watch your video and decide whether to share it.</li>
         <li>If your video is approved, it is posted publicly on that team&rsquo;s social media accounts. By submitting, you agree to that.</li>
+        <li>A video from someone aged 13 to 17 is not shown to be approved or posted until a parent or guardian has agreed. The parent can say no, which withdraws the video and deletes its file at once, and can take a yes back later from the same link.</li>
         <li>You can take a video back from My videos. Before it is posted, it is withdrawn at once and its file deleted. After it is posted, the team&rsquo;s lead is asked to delete the post, and we email you when that is done; copies other people have already saved or shared are beyond our reach.</li>
         <li>We use your email only to let you sign in and to tell you what happened to your video. We do not sell or rent your information.</li>
         <li>Site administrators read team lead applications and watch the application video to decide who leads a team. They may contact you by email or phone about your application. An application video is never posted.</li>
