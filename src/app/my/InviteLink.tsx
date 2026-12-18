@@ -45,7 +45,7 @@ export default function InviteLink({ areaId, team, url, isLead }: { areaId: stri
       <div className="label">Invite someone to the team</div>
       <p className="text-sm">Anyone who opens this link and signs in is on the {team} team straight away.</p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <code className="min-w-0 flex-1 select-all truncate rounded-lg border border-line bg-card px-2.5 py-2 text-xs" data-invite-url>{url}</code>
+        <code className="min-w-0 basis-full select-all truncate rounded-lg border border-line bg-card px-2.5 py-2 text-xs sm:flex-1 sm:basis-0" data-invite-url>{url}</code>
         <button type="button" onClick={copy} className="btn-primary px-4 py-2">Copy link</button>
         {canShare && <button type="button" onClick={share} className="btn-secondary px-4 py-2">Share</button>}
       </div>
