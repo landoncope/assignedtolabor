@@ -586,6 +586,16 @@ Nothing is half-built. Pick up here.
     date; and when editing files from a script, JavaScript's `String.replace` reads
     `` $` ``, `$'` and `$&` in the REPLACEMENT as patterns (it tripled a file): pass a
     function, or use the Edit tool.
+    And `caffeinate -dimsu` does not hold off the sleep of a closed lid: the dashboard
+    check against production sat for an hour mid-run that evening with its test team
+    live (it finished and cleaned up when the Mac woke; nobody real was emailed).
+  - **The evening's fixes on production** (commit bca2846, deployed 18:10 UTC): pages
+    and every cron's dry run clean, `dashboard-check.mjs` against assignedtolabor.org
+    50 of 50 (the 51st needs a local build), both migrations applied before the deploy
+    (they are compatible with the code that was live). The day's checks sent 107
+    emails to Resend's test inbox and 6 to real addresses (the admins' test digests
+    above); all 113 were delivered, so the free plan's 100 a day did not bite, whether
+    or not test-inbox mail counts toward it.
   - **An independent read pays for itself.** The evening's two reviewers (fresh agents
     given the files and the rules, not the author's conclusions, told to report only
     defects they could trace) each found a real one in code that 400 checks had passed:
