@@ -1,7 +1,10 @@
 import { spawn } from "node:child_process";
-import { access, chmod, constants, copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { access, chmod, constants, copyFile, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import ffmpegStatic from "ffmpeg-static";
 import { buildAss, captionFont } from "./caption-ass";
@@ -30,6 +33,37 @@ const TIMEOUT_MS = 700_000;
 const BUDGET_MS = 760_000;
 const UPLOAD_ALLOWANCE_MS = 30_000;
 const SIGNED_URL_SECONDS = 2 * 3600;
+/**
+ * The source is fetched ONCE into the function's /tmp and ffmpeg reads the copy
+ * (2026-12-18). Until then ffmpeg read it over the signed link, which is fine for a file
+ * whose picture and sound are woven together and ruinous for one where they are not: in
+ * the 110 s clip from an editing app that failed on 12-09, the sound of any moment lies
+ * megabytes from its picture, so ffmpeg jumped back and forth with a new request each
+ * time. Twelve seconds of it took 196 s to read through the link; the whole 146 MB
+ * downloads in under 4 s and then reads in a blink. /tmp holds about 500 MB and the
+ * rendered file goes there too, so a larger source is still read through the link.
+ */
+const LOCAL_COPY_MAX_BYTES = 350 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 150_000;
+
+/** Download `url` to `file`. Throws when it is larger than `maxBytes`, incomplete or too slow. */
+async function fetchToFile(url: string, file: string, maxBytes: number, timeoutMs: number): Promise<number> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: ctl.signal });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    const declared = Number(res.headers.get("content-length") ?? 0);
+    if (declared > maxBytes) throw new Error(`${declared} bytes is too large for a local copy`);
+    await pipeline(Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]), createWriteStream(file));
+    const { size } = await stat(file);
+    if (size > maxBytes) throw new Error(`${size} bytes is too large for a local copy`);
+    if (declared && size !== declared) throw new Error(`got ${size} of ${declared} bytes`);
+    return size;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 type Db = SupabaseClient;
 
@@ -149,7 +183,19 @@ export async function renderVideo(db: Db, videoId: string): Promise<RenderOutcom
     const key = renderKey({ caption_cues: cues, captions_on: v.captions_on, headline });
     const { data: signed, error: signErr } = await db.storage.from("videos").createSignedUrl(v.storage_path, SIGNED_URL_SECONDS);
     if (signErr || !signed?.signedUrl) throw new RenderError(`Could not make a link to the file: ${signErr?.message ?? "no URL"}`);
-    const input = signed.signedUrl;
+    // Read from a local copy when it fits (see LOCAL_COPY_MAX_BYTES); through the link otherwise.
+    let input = signed.signedUrl;
+    let fetchMs: number | null = null;
+    const local = path.join(dir, `source${/\.[a-z0-9]{2,5}$/i.exec(v.storage_path)?.[0] ?? ".mp4"}`);
+    try {
+      const tFetch = Date.now();
+      await fetchToFile(signed.signedUrl, local, LOCAL_COPY_MAX_BYTES, FETCH_TIMEOUT_MS);
+      input = local;
+      fetchMs = Date.now() - tFetch;
+    } catch (e) {
+      console.warn(`[render] ${v.id}: no local copy (${e instanceof Error ? e.message : String(e)}); reading through the link`);
+      await rm(local, { force: true }).catch(() => {});
+    }
     const p = await probe(input);
     const font = FONT_METRICS[captionFont(v.transcript_language)].ass;
     const drawing = cues.length > 0 || !!headline;
@@ -189,7 +235,7 @@ export async function renderVideo(db: Db, videoId: string): Promise<RenderOutcom
     const meta: RenderMeta = {
       cues: cues.length, headline: !!headline, width, height, seconds: p.seconds ?? v.duration_seconds, bytes: bytes.length,
       encodeMs: Date.now() - t0, videoCopied: !drawing, loudness: loud ? { input: Number(loud.input_i), target: TARGET_LUFS } : null, font,
-      source: { width: p.width, height: p.height, fps: p.fps, codec: p.codec }, ...(drawing ? { plan: { preset: plan.preset, work: plan.work, why: plan.why } } : {}), ...(note ? { note } : {}),
+      source: { width: p.width, height: p.height, fps: p.fps, codec: p.codec, fetchMs }, ...(drawing ? { plan: { preset: plan.preset, work: plan.work, why: plan.why } } : {}), ...(note ? { note } : {}),
     };
     await db.from("videos").update({ render_state: "done", render_path: renderPath, render_key: key, render_error: null, render_meta: meta }).eq("id", v.id);
     return { ok: true, meta };

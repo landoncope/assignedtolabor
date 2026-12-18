@@ -1800,20 +1800,29 @@ Travis's AI session on 2026-09-04), and the reusable source files are in
       post. The preview on the review page loads the same font files in the browser.
     - **The render that ran out of time** (931196bf, English, Rebekah's 110 s clip,
       "ffmpeg took longer than 12 minutes" on 12-09): an HEVC file written by an
-      editing app, 1080x1920 at 30 fps, 146 MB; the encode itself hit its 700 s limit,
-      under 5 frames a second on Vercel where November's H.264 renders ran at 14 to
-      17. Not the network. Now there is an encode plan (`renderPlan`): as before for
-      short clips, then a 30 fps cap, then x264 ultrafast, then ultrafast at 720 wide
-      for the longest; a video whose render failed before gets the last step. On that
-      clip locally, one thread: 86.6 s the old way, 45.8 s planned. Whether 1.9 times
-      is enough on Vercel is NOT proven; "Post the original file instead" remains, and
-      two vCPU for the functions (Landon: "not now", 11-12) plus `RENDER_SPEED=2` is
-      the real cure. `RENDER_MAX_SECONDS` is 3 minutes now, down from 12, which no
-      render could have met: a longer video posts without drawn captions (one is
-      waiting, a 369 s Spanish video). Also fixed: the render key depended on the
-      field order of a cue, which the database returns reordered, so a file rendered
-      from freshly timed words looked stale and the post waited for a second render.
-      `render_meta` records the source's fps and codec and the plan chosen.
+      editing app (Lavf57), 1080x1920 at 30 fps, 146 MB. The fonts work first took it
+      for a slow encode and added an encode plan (below); a render on production with
+      the fastest plan then FAILED THE SAME WAY, so it was not the encode. **The
+      cause: the file's picture and sound are not woven together** (the sound of any
+      moment lies megabytes from its picture, further apart the longer the clip runs),
+      and ffmpeg was reading the source over its signed link, so every switch between
+      the two was a new request. Measured: 12 s of it took 196 s to read through the
+      link; the whole file downloads in 3.5 s and then reads in a blink. **Fix: the
+      render fetches the source ONCE into /tmp and ffmpeg reads the copy**
+      (`fetchToFile`, `LOCAL_COPY_MAX_BYTES` 350 MB in `render.ts`; a larger file, or
+      a failed download, is still read through the link; `render_meta.source.fetchMs`
+      says which). This reverses the 2026-11-01 choice to read over the link "so
+      nothing is downloaded first". The encode plan stays as a net under clips that
+      really are too much work (`renderPlan` in `render-state.ts`, sized on November's
+      slowest render: as before for short clips, then a 30 fps cap, then x264
+      ultrafast, then ultrafast at 720 wide; a video whose render failed before gets
+      the last step; `RENDER_SPEED` scales it for a function with more processor).
+      `RENDER_MAX_SECONDS` is 3 minutes now, down from 12, which no render could have
+      met: a longer video posts without drawn captions (one is waiting, a 369 s
+      Spanish video). Also fixed: the render key depended on the field order of a
+      cue, which the database returns reordered, so a file rendered from freshly
+      timed words looked stale and the post waited for a second render. `render_meta`
+      records the source's fps and codec and the plan chosen.
     - **Samples** on eight real clips, not posted: `~/Downloads/atl-headline-sample/`
       (frames, ten-second excerpts, the nine title fonts on his own words, a README).
     - **Tests:** `node scripts/dev/headline-check.mjs` (59: the layout rules, pixels

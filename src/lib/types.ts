@@ -154,7 +154,8 @@ export type RenderState = "queued" | "rendering" | "done" | "failed" | "skipped"
 export type RenderMeta = {
   cues: number; headline: boolean; width: number; height: number; seconds: number | null; bytes: number; encodeMs: number; videoCopied: boolean; loudness: { input: number | null; target: number } | null; font: string; note?: string;
   /** Since 2026-12-18: what the file was (to read a slow render by) and how the encode was chosen (renderPlan in src/lib/render.ts). */
-  source?: { width: number; height: number; fps: number | null; codec: string | null };
+  /** `fetchMs`: how long the one download of the source took; null when it was read through the link (too large for /tmp, or the download failed). */
+  source?: { width: number; height: number; fps: number | null; codec: string | null; fetchMs?: number | null };
   plan?: { preset: string; work: number; why: string };
 };
 export type CaptionState = "done" | "failed" | "skipped";

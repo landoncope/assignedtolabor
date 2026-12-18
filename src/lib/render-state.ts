@@ -55,7 +55,10 @@ const WORK_FULL = 3000, WORK_FAST = 4500;
  * The function that renders has one slow processor and 800 seconds (Vercel's default).
  * November's renders, all x264 veryfast at full size, ran at 14 to 17 frames a second,
  * one at under 7; on 2026-12-09 a 110 s HEVC clip from an editing app ran past 700 s
- * (under 5 frames a second) and failed its post. So the encode is chosen by how much
+ * and failed its post. (That one turned out NOT to be the encode: its picture and sound
+ * are not woven together and ffmpeg was reading it over the network, see
+ * LOCAL_COPY_MAX_BYTES in render.ts. The steps below stand on November's slowest
+ * render, and remain the net under any clip that really is too much work.) So the encode is chosen by how much
  * there is to do, and what is given up first is what shows least:
  *   1. as before, when the clip is short enough (about 100 s at 30 frames a second);
  *   2. the same at 30 frames a second, for a clip recorded at 47 or 60;
